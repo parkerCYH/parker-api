@@ -15,6 +15,7 @@ export const users = adminSchema.table("users", {
   email: text("email").notNull().unique(),
   name: text("name").notNull(),
   avatarUrl: text("avatar_url"),
+  passwordHash: text("password_hash"),
   roleId: uuid("role_id"),
   approvedBy: uuid("approved_by").references((): AnyPgColumn => users.id),
   approvedAt: timestamp("approved_at", { withTimezone: true }),

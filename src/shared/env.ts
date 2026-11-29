@@ -40,6 +40,10 @@ export const env = createEnv({
     // （`${PARKER_API_BASE_URL}/api/v1/cat-care/eve-callback/...`）。本機開發預設對應
     // .claude/launch.json 的 parker-api-dev port；正式環境要填 Render 對外網域。
     PARKER_API_BASE_URL: z.string().default("http://localhost:3002"),
+    HOUSE_PLAYER_ENABLED: z.string().default(""),
+    HOUSE_PLAYER_SEED_PASSWORD: z.string().optional(),
+    VERCEL_ENV: z.string().default(""),
+    NODE_ENV: z.string().default(""),
   },
   runtimeEnv: process.env,
   emptyStringAsUndefined: true,

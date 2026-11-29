@@ -2,8 +2,9 @@ import { swaggerUI } from "@hono/swagger-ui";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { cors } from "hono/cors";
 import { env } from "./shared/env.js";
+import { isHousePlayerEnabled } from "./shared/house-player-gate.js";
 import { errorHandler } from "./shared/error-handler.js";
-import { authRoutes, listAppOrigins } from "./modules/auth/index.js";
+import { authRoutes, housePlayerRoutes, listAppOrigins } from "./modules/auth/index.js";
 import { adminRoutes } from "./modules/admin/index.js";
 import { catCareRoutes } from "./modules/cat-care/index.js";
 import { eveRoutes } from "./modules/eve/index.js";
@@ -50,6 +51,9 @@ app.get("/health", (c) => c.json({ status: "ok", commit: env.VERCEL_GIT_COMMIT_S
 app.get("/pin", (c) => c.json({ status: "ok" }));
 
 app.route("/api/v1/auth", authRoutes);
+if (isHousePlayerEnabled()) {
+  app.route("/api/v1/auth/house-player", housePlayerRoutes);
+}
 app.route("/api/v1/admin", adminRoutes);
 app.route("/api/v1/cat-care", catCareRoutes);
 // 票 17 walking skeleton：手動驗證 parker-api → eve 共享密鑰是否打通用，不含任何 Gemini/AI 邏輯。

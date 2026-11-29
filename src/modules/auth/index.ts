@@ -1,4 +1,6 @@
 export { authRoutes } from "./routes.js";
+export { housePlayerRoutes } from "./house-player-routes.js";
+export { upsertFixedHousePlayer } from "./house-player.js";
 export { listAppOrigins } from "./app-domains.js";
 export {
   canPlayer,

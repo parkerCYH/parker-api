@@ -113,6 +113,13 @@
       "when": 1786251007086,
       "tag": "0015_sour_pride",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795927514773,
+      "tag": "0016_closed_vermin",
+      "breakpoints": true
     }
   ]
 }

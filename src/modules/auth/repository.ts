@@ -22,6 +22,7 @@ export async function createPlayer(input: {
   email: string;
   name: string;
   avatarUrl?: string;
+  passwordHash?: string;
 }) {
   const [player] = await db.insert(players).values(input).returning();
   return player;
@@ -71,4 +72,8 @@ export async function listPlayerIdsWithGrant(rule: string): Promise<string[]> {
 
 export async function revokeAccess(playerId: string, rule: string): Promise<void> {
   await db.delete(playerGrants).where(and(eq(playerGrants.playerId, playerId), eq(playerGrants.rule, rule)));
+}
+
+export async function setPlayerPasswordHash(playerId: string, passwordHash: string): Promise<void> {
+  await db.update(players).set({ passwordHash, updatedAt: new Date() }).where(eq(players.id, playerId));
 }
