@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { desc, eq } from "drizzle-orm";
+import { createHash, randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
 import { db } from "../../shared/db.js";
@@ -1020,17 +1020,10 @@ describe("admin routes", () => {
     );
     const { code } = parseAdminCallbackRedirect(callbackRes.headers.get("location") ?? "");
 
-    // approved 的導轉只帶 code,不帶 userId(那是 pending 情境才有的),所以用「最新建立的
-    // 那筆 exchange code」來定位——直接把過期時間往回改,不用真的等 60 秒。
-    const [mostRecent] = await db
-      .select()
-      .from(loginExchangeCodes)
-      .orderBy(desc(loginExchangeCodes.createdAt))
-      .limit(1);
     await db
       .update(loginExchangeCodes)
       .set({ expiresAt: new Date(Date.now() - 1000) })
-      .where(eq(loginExchangeCodes.id, mostRecent.id));
+      .where(eq(loginExchangeCodes.codeHash, createHash("sha256").update(code ?? "").digest("hex")));
 
     const exchangeRes = await app.request("/api/v1/admin/login/exchange", {
       method: "POST",

@@ -12,7 +12,8 @@
     "start": "node dist/index.js",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "db:reset": "tsx --env-file=.env scripts/reset-db.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.7",
