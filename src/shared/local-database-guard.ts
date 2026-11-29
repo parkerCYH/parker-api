@@ -1,3 +1,5 @@
+import pg from "pg";
+
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 export const LOCAL_DATABASE_NAME = "parker_api";
@@ -14,20 +16,22 @@ export function assertLocalParkerApiDatabase(connectionString: string | undefine
     throw new DatabaseGuardError("DATABASE_URL is not set");
   }
 
-  let url: URL;
+  let host: string | undefined;
+  let databaseName: string | undefined;
   try {
-    url = new URL(connectionString);
+    const client = new pg.Client({ connectionString });
+    host = client.host;
+    databaseName = client.database;
   } catch {
     throw new DatabaseGuardError("DATABASE_URL is not a valid URL");
   }
 
-  if (!LOCAL_HOSTS.has(url.hostname)) {
+  if (!host || !LOCAL_HOSTS.has(host)) {
     throw new DatabaseGuardError(
-      `Refusing to write: host "${url.hostname}" is not a local host (localhost, 127.0.0.1, ::1)`,
+      `Refusing to write: host "${host}" is not a local host (localhost, 127.0.0.1, ::1)`,
     );
   }
 
-  const databaseName = decodeURIComponent(url.pathname.replace(/^\//, ""));
   if (databaseName !== LOCAL_DATABASE_NAME) {
     throw new DatabaseGuardError(
       `Refusing to write: database "${databaseName}" is not "${LOCAL_DATABASE_NAME}"`,

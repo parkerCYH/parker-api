@@ -20,6 +20,20 @@ describe("assertLocalParkerApiDatabase", () => {
     ).toThrow(DatabaseGuardError);
   });
 
+  it("rejects a remote host given through url parameters", () => {
+    expect(() =>
+      assertLocalParkerApiDatabase(
+        "postgres://parker:parker@localhost:5433/parker_api?host=remote.example.invalid",
+      ),
+    ).toThrow(DatabaseGuardError);
+    expect(() =>
+      assertLocalParkerApiDatabase("postgres://parker:parker@localhost:5433/parker_api?host=/tmp"),
+    ).toThrow(DatabaseGuardError);
+    expect(() =>
+      assertLocalParkerApiDatabase("postgres://parker:parker@localhost:5433/parker_api?dbname=x"),
+    ).not.toThrow();
+  });
+
   it("rejects another database name on localhost", () => {
     expect(() =>
       assertLocalParkerApiDatabase("postgres://parker:parker@localhost:5433/parker_api_other"),
