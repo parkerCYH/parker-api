@@ -1,5 +1,5 @@
 import { canPlayer, getPlayerByEmail, getPlayerProfile, listPlayersWithAccess } from "../auth/index.js";
-import { assertEveDoubleDatabase, assertEveDoubleRecognitionReady, isEveDoubleEnabled } from "../eve/double.js";
+import { assertEveDoubleRecognitionReady, isEveDoubleEnabled } from "../eve/double.js";
 import { requestBloodworkRecognition, requestChatReply, requestHealthAdvice } from "../eve/index.js";
 import type { ChatCatCareData } from "../eve/index.js";
 import { env } from "../../shared/env.js";
@@ -449,7 +449,6 @@ export async function startBloodworkRecognition(
 ): Promise<StartBloodworkRecognitionResult> {
   const callbackPath = "/api/v1/cat-care/eve-callback/bloodwork-recognition";
   if (isEveDoubleEnabled()) {
-    assertEveDoubleDatabase();
     assertEveDoubleRecognitionReady(new URL(callbackPath, env.PARKER_API_BASE_URL).toString());
   }
   const jobId = createBloodworkJob(catId, playerId);
@@ -476,7 +475,6 @@ export async function handleBloodworkRecognitionCallback(
   jobId: string,
   payload: BloodworkRecognitionCallbackPayload,
 ): Promise<HandleBloodworkRecognitionCallbackResult> {
-  if (isEveDoubleEnabled()) assertEveDoubleDatabase();
   const job = consumeBloodworkJob(jobId);
   if (!job) return { kind: "unknown_job" };
 
@@ -522,7 +520,6 @@ export async function getHealthAdvice(
   playerId: string,
   bloodworkRecordIds: string[],
 ): Promise<GetHealthAdviceResult> {
-  if (isEveDoubleEnabled()) assertEveDoubleDatabase();
   const records = await repo.findBloodworkRecordsByIds(catId, bloodworkRecordIds);
   if (records.length !== bloodworkRecordIds.length) return { kind: "not_found" };
 
@@ -650,7 +647,6 @@ export async function sendMessage(
   conversationId: string,
   content: string,
 ): Promise<SendMessageResult> {
-  if (isEveDoubleEnabled()) assertEveDoubleDatabase();
   const conversation = await repo.findConversationById(conversationId);
   if (!conversation || conversation.catId !== catId) return { kind: "not_found" };
 

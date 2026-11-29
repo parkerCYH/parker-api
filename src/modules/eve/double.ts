@@ -1,6 +1,4 @@
-import { activeDatabaseUrl } from "../../shared/db.js";
 import { env } from "../../shared/env.js";
-import { assertLocalParkerApiDatabase } from "../../shared/local-database-guard.js";
 import type { BloodworkValues, HealthAdviceContent } from "../cat-care/schema.js";
 
 export { isEveDoubleEnabled } from "../../shared/house-player-gate.js";
@@ -23,10 +21,6 @@ export const DOUBLE_HEALTH_ADVICE: HealthAdviceContent = {
 };
 
 export const DOUBLE_BLOODWORK_VALUES: BloodworkValues = { glu: 105, crea: 1.4, bun: 30 };
-
-export function assertEveDoubleDatabase(): void {
-  assertLocalParkerApiDatabase(activeDatabaseUrl());
-}
 
 export function assertLocalCallbackUrl(callbackUrl: string): URL {
   let url: URL;

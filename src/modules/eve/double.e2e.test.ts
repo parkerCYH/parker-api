@@ -1,15 +1,9 @@
-import { count } from "drizzle-orm";
+import { count, eq, inArray } from "drizzle-orm";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
-  databaseUrl: "" as string | undefined,
   envOverrides: {} as Record<string, string>,
 }));
-
-vi.mock("../../shared/db.js", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../../shared/db.js")>();
-  return { ...original, activeDatabaseUrl: () => state.databaseUrl };
-});
 
 vi.mock("../../shared/env.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../shared/env.js")>();
@@ -23,11 +17,10 @@ import app from "../../app.js";
 import { db } from "../../shared/db.js";
 import { evaluateEveDoubleGate } from "../../shared/house-player-gate.js";
 import { pendingBloodworkJobCount } from "../cat-care/bloodwork-jobs.js";
-import { bloodworkRecords, healthAdvice, messages } from "../cat-care/schema.js";
+import { bloodworkRecords, conversations, healthAdvice, messages } from "../cat-care/schema.js";
 import { pingEve } from "./client.js";
 import { DOUBLE_BLOODWORK_VALUES, DOUBLE_CHAT_CHUNKS, DOUBLE_HEALTH_ADVICE } from "./double.js";
 
-const LOCAL_DATABASE_URL = "postgres://parker:parker@localhost:5433/parker_api";
 const LOCAL_BASE_URL = "http://localhost:3999";
 const FAKE_CALLBACK_KEY = "fake-eve-to-parker-key-for-tests";
 const CAT_CARE_REFERER = "http://test.cat-care.local/login";
@@ -165,10 +158,16 @@ function sendCallback(jobId: string, key: string | null = FAKE_CALLBACK_KEY) {
   });
 }
 
-async function rowCounts() {
-  const [records] = await db.select({ value: count() }).from(bloodworkRecords);
-  const [advice] = await db.select({ value: count() }).from(healthAdvice);
-  const [msgs] = await db.select({ value: count() }).from(messages);
+async function ownCounts(catId: string, playerId: string) {
+  const [records] = await db.select({ value: count() }).from(bloodworkRecords).where(eq(bloodworkRecords.catId, catId));
+  const [advice] = await db.select({ value: count() }).from(healthAdvice).where(eq(healthAdvice.requestedBy, playerId));
+  const own = await db.select({ id: conversations.id }).from(conversations).where(eq(conversations.catId, catId));
+  const [msgs] = own.length
+    ? await db
+        .select({ value: count() })
+        .from(messages)
+        .where(inArray(messages.conversationId, own.map((c) => c.id)))
+    : [{ value: 0 }];
   return {
     records: records?.value ?? 0,
     advice: advice?.value ?? 0,
@@ -184,17 +183,17 @@ function eveCalls() {
 describe("eve double", () => {
   let token: string;
   let catId: string;
+  let playerId: string;
 
   beforeAll(async () => {
-    state.databaseUrl = LOCAL_DATABASE_URL;
     state.envOverrides = { HOUSE_PLAYER_ENABLED: "true" };
     const house = await loginHouse();
     token = house.token;
+    playerId = house.playerId;
     catId = await createCat(token);
   });
 
   beforeEach(() => {
-    state.databaseUrl = LOCAL_DATABASE_URL;
     callbackBehavior = "deliver";
     enableDouble();
     stubFetch();
@@ -242,13 +241,13 @@ describe("eve double", () => {
     });
 
     it("accepts the photo, calls back through the real callback and the draft shows up", async () => {
-      const before = await rowCounts();
+      const before = await ownCounts(catId, playerId);
       const res = await recognize(token, catId);
       expect(res.status).toBe(202);
       const { jobId } = (await res.json()) as { jobId: string };
 
       await vi.waitFor(async () => {
-        expect((await rowCounts()).records).toBe(before.records + 1);
+        expect((await ownCounts(catId, playerId)).records).toBe(before.records + 1);
       });
       const list = await app.request(`/api/v1/cat-care/cats/${catId}/bloodwork-records`, {
         headers: authed(token),
@@ -313,13 +312,13 @@ describe("eve double", () => {
   describe("photo recognition setup checks", () => {
     it("fails when EVE_TO_PARKER_KEY is not set, without 202 and without a pending job", async () => {
       enableDouble({ EVE_TO_PARKER_KEY: "" });
-      const before = await rowCounts();
+      const before = await ownCounts(catId, playerId);
       const res = await recognize(token, catId);
       expect(res.status).toBe(503);
       const body = (await res.json()) as { error: string; message: string };
       expect(body.error).toBe("eve_double_misconfigured");
       expect(body.message).toContain("EVE_TO_PARKER_KEY");
-      expect(await rowCounts()).toEqual(before);
+      expect(await ownCounts(catId, playerId)).toEqual(before);
       expect(calls).toEqual([]);
     });
 
@@ -329,18 +328,18 @@ describe("eve double", () => {
       ["plain remote host", `https://${REMOTE_HOST}`],
     ])("refuses a callback base URL with %s and sends nothing", async (_label, baseUrl) => {
       enableDouble({ PARKER_API_BASE_URL: baseUrl });
-      const before = await rowCounts();
+      const before = await ownCounts(catId, playerId);
       const res = await recognize(token, catId);
       expect(res.status).toBe(503);
       expect(((await res.json()) as { error: string }).error).toBe("eve_double_misconfigured");
       await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(await rowCounts()).toEqual(before);
+      expect(await ownCounts(catId, playerId)).toEqual(before);
       expect(calls).toEqual([]);
     });
 
     it("does not follow a redirect to a remote host", async () => {
       callbackBehavior = "redirect";
-      const before = await rowCounts();
+      const before = await ownCounts(catId, playerId);
       const res = await recognize(token, catId);
       expect(res.status).toBe(202);
       await vi.waitFor(() => expect(calls.length).toBe(1));
@@ -348,64 +347,7 @@ describe("eve double", () => {
       expect(calls.length).toBe(1);
       expect((calls[0]?.init as RequestInit).redirect).toBe("manual");
       expect(calls.some((c) => c.url.includes(REMOTE_HOST))).toBe(false);
-      expect((await rowCounts()).records).toBe(before.records);
-    });
-  });
-
-  describe("database check before any write", () => {
-    const remoteUrls: Array<[string, string | undefined]> = [
-      ["remote host", `postgres://u:p@${REMOTE_HOST}/parker_api`],
-      ["other database name", "postgres://parker:parker@localhost:5433/postgres"],
-      ["host parameter pointing remote", `${LOCAL_DATABASE_URL}?host=${REMOTE_HOST}`],
-    ];
-
-    it.each(remoteUrls)("chat refuses on %s", async (_label, url) => {
-      const conversationId = await createConversation(token, catId);
-      const before = await rowCounts();
-      state.databaseUrl = url;
-      const res = await sendMessage(token, catId, conversationId);
-      expect(res.status).toBe(403);
-      expect(((await res.json()) as { error: string }).error).toBe("database_not_local");
-      expect(await rowCounts()).toEqual(before);
-      expect(calls).toEqual([]);
-    });
-
-    it.each(remoteUrls)("health advice refuses on %s", async (_label, url) => {
-      const recordId = await createRecord(token, catId);
-      const before = await rowCounts();
-      state.databaseUrl = url;
-      const res = await askAdvice(token, catId, recordId);
-      expect(res.status).toBe(403);
-      expect(((await res.json()) as { error: string }).error).toBe("database_not_local");
-      expect(await rowCounts()).toEqual(before);
-      expect(calls).toEqual([]);
-    });
-
-    it.each(remoteUrls)("recognition start refuses on %s", async (_label, url) => {
-      const before = await rowCounts();
-      state.databaseUrl = url;
-      const res = await recognize(token, catId);
-      expect(res.status).toBe(403);
-      expect(((await res.json()) as { error: string }).error).toBe("database_not_local");
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(await rowCounts()).toEqual(before);
-      expect(calls).toEqual([]);
-    });
-
-    it.each(remoteUrls)("recognition callback refuses on %s", async (_label, url) => {
-      callbackBehavior = "hold";
-      const startRes = await recognize(token, catId);
-      const { jobId } = (await startRes.json()) as { jobId: string };
-      await vi.waitFor(() => expect(heldCallbacks.length).toBe(1));
-      const before = await rowCounts();
-      state.databaseUrl = url;
-      const res = await sendCallback(jobId);
-      expect(res.status).toBe(403);
-      expect(((await res.json()) as { error: string }).error).toBe("database_not_local");
-      expect(await rowCounts()).toEqual(before);
-      state.databaseUrl = LOCAL_DATABASE_URL;
-      const retry = await sendCallback(jobId);
-      expect(retry.status).toBe(200);
+      expect((await ownCounts(catId, playerId)).records).toBe(before.records);
     });
   });
 });

@@ -1,4 +1,7 @@
 import app from "../src/app.js";
+import { assertStartupDatabase } from "../src/shared/startup-guard.js";
+
+assertStartupDatabase();
 
 // hono/vercel 的 handle(app) 預設 export（(req) => app.fetch(req)）在 Vercel Node.js
 // runtime 下被誤判成舊式 (req, res) => void 簽名，回應被丟棄導致 request 掛住不回應
