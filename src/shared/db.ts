@@ -11,3 +11,7 @@ const pool = new Pool({
 attachDatabasePool(pool);
 
 export const db = drizzle(pool);
+
+export function activeDatabaseUrl(): string | undefined {
+  return pool.options.connectionString;
+}

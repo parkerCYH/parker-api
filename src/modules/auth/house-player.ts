@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { activeDatabaseUrl } from "../../shared/db.js";
+import { assertLocalParkerApiDatabase } from "../../shared/local-database-guard.js";
 import { generatePassword, hashPassword, verifyPassword } from "./password.js";
 import * as repo from "./repository.js";
 import { canPlayer, grantAccess, issueSession } from "./service.js";
@@ -6,6 +8,7 @@ import { canPlayer, grantAccess, issueSession } from "./service.js";
 export const HOUSE_PLAYER_EMAIL_DOMAIN = "test.parker.local";
 
 export async function createHousePlayer(input: { name?: string; password?: string }) {
+  assertLocalParkerApiDatabase(activeDatabaseUrl());
   const id = randomUUID();
   const password = input.password ?? generatePassword();
   const player = await repo.createPlayer({

@@ -1,4 +1,5 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
+import { DatabaseGuardError } from "../../shared/local-database-guard.js";
 import { resolveAppByReferer } from "./app-domains.js";
 import { createHousePlayer, loginHousePlayer } from "./house-player.js";
 
@@ -73,12 +74,25 @@ const createRouteDef = createRoute({
   request: { body: { content: { "application/json": { schema: createBodySchema } }, required: false } },
   responses: {
     201: { description: "Created", content: { "application/json": { schema: createResponseSchema } } },
+    403: {
+      description: "Active database is not the local parker_api database; nothing was written",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
   },
 });
 
 housePlayerRoutes.openapi(createRouteDef, async (c) => {
   const body = c.req.valid("json");
-  const created = await createHousePlayer({ name: body?.name });
+  let created;
+  try {
+    created = await createHousePlayer({ name: body?.name });
+  } catch (error) {
+    if (error instanceof DatabaseGuardError) {
+      console.warn(`[auth] house-player creation refused: ${error.message}`);
+      return c.json({ error: "database_not_local" }, 403);
+    }
+    throw error;
+  }
   console.info(`[auth] house-player created playerId=${created.playerId}`);
   return c.json(created, 201);
 });
