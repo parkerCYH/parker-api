@@ -21,3 +21,7 @@ export function consumeBloodworkJob(jobId: string): BloodworkJob | undefined {
   if (job) jobs.delete(jobId);
   return job;
 }
+
+export function pendingBloodworkJobCount(): number {
+  return jobs.size;
+}

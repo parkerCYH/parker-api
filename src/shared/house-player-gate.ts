@@ -20,3 +20,20 @@ export function isHousePlayerEnabled(): boolean {
     nodeEnv: env.NODE_ENV,
   });
 }
+
+interface EveDoubleGateInput extends GateInput {
+  doubleFlag: string;
+}
+
+export function evaluateEveDoubleGate({ doubleFlag, ...houseInput }: EveDoubleGateInput): boolean {
+  return doubleFlag === "true" && evaluateHousePlayerGate(houseInput);
+}
+
+export function isEveDoubleEnabled(): boolean {
+  return evaluateEveDoubleGate({
+    flag: env.HOUSE_PLAYER_ENABLED,
+    doubleFlag: env.EVE_DOUBLE_ENABLED,
+    vercelEnv: env.VERCEL_ENV,
+    nodeEnv: env.NODE_ENV,
+  });
+}

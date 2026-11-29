@@ -1,4 +1,10 @@
 import { env } from "../../shared/env.js";
+import {
+  DOUBLE_HEALTH_ADVICE,
+  chatReplyStream,
+  isEveDoubleEnabled,
+  scheduleRecognitionCallback,
+} from "./double.js";
 import type { BloodworkValues, HealthAdviceContent } from "../cat-care/schema.js";
 
 // eve 真的斷線/連不上時(DNS 失敗、連線被拒、逾時),fetch 本身會 throw 而不是回傳非 2xx
@@ -18,6 +24,8 @@ export type EvePingResult = { ok: boolean; status: number };
 // 票 17 walking skeleton：帶票 07 定案的第一組共享密鑰打 eve 的 /ping，
 // 證明 parker-api → eve 的認證機制打通。不含任何 Gemini/AI 呼叫。
 export async function pingEve(): Promise<EvePingResult> {
+  if (isEveDoubleEnabled()) return { ok: true, status: 200 };
+
   const res = await safeFetch(new URL("/ping", env.EVE_BASE_URL), {
     headers: { "x-parker-to-eve-key": env.PARKER_TO_EVE_KEY },
   });
@@ -36,6 +44,11 @@ export async function requestBloodworkRecognition(args: {
   jobId: string;
   callbackUrl: string;
 }): Promise<RequestEveResult> {
+  if (isEveDoubleEnabled()) {
+    scheduleRecognitionCallback(args.callbackUrl);
+    return { ok: true, status: 202 };
+  }
+
   const formData = new FormData();
   formData.set("jobId", args.jobId);
   formData.set("callbackUrl", args.callbackUrl);
@@ -77,6 +90,10 @@ export async function requestChatReply(payload: {
   catCareData: ChatCatCareData;
   messages: ChatMessage[];
 }): Promise<RequestChatReplyResult> {
+  if (isEveDoubleEnabled()) {
+    return { kind: "ok", response: new Response(chatReplyStream()) };
+  }
+
   const res = await safeFetch(new URL("/chat", env.EVE_BASE_URL), {
     method: "POST",
     headers: { "content-type": "application/json", "x-parker-to-eve-key": env.PARKER_TO_EVE_KEY },
@@ -95,6 +112,8 @@ export type RequestHealthAdviceResult =
 // 所以跟 requestBloodworkRecognition 不同,這裡要直接解析 eve 的回應內容當作結果回傳,
 // 不是只看 2xx 就結束。
 export async function requestHealthAdvice(records: BloodworkValues[]): Promise<RequestHealthAdviceResult> {
+  if (isEveDoubleEnabled()) return { kind: "ok", advice: DOUBLE_HEALTH_ADVICE };
+
   const res = await safeFetch(new URL("/health-advice", env.EVE_BASE_URL), {
     method: "POST",
     headers: { "content-type": "application/json", "x-parker-to-eve-key": env.PARKER_TO_EVE_KEY },
