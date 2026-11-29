@@ -5,7 +5,9 @@ const serve = vi.hoisted(() => vi.fn());
 
 vi.mock("@hono/node-server", () => ({ serve }));
 
-const vercelEntryPath: string = fileURLToPath(new URL("../../api/index.ts", import.meta.url));
+const vercelEntryPath: string = fileURLToPath(
+  new URL("../../api/index.ts", import.meta.url),
+);
 
 const REMOTE_HOST = "remote-host.example.invalid";
 const SECRET_USER = "secret-user-name";
@@ -17,9 +19,17 @@ interface Setup {
   houseFlag?: string;
   vercelEnv?: string;
   nodeEnv?: string;
+  doubleFlag?: string;
 }
 
-function configure({ databaseUrl, houseFlag = "true", vercelEnv = "", nodeEnv = "test" }: Setup) {
+function configure({
+  databaseUrl,
+  houseFlag = "true",
+  vercelEnv = "",
+  nodeEnv = "test",
+  doubleFlag = "",
+}: Setup) {
+  vi.stubEnv("EVE_DOUBLE_ENABLED", doubleFlag);
   vi.stubEnv("DATABASE_URL", databaseUrl);
   vi.stubEnv("HOUSE_PLAYER_ENABLED", houseFlag);
   vi.stubEnv("VERCEL_ENV", vercelEnv);
@@ -42,8 +52,14 @@ const entries = [
 ] as const;
 
 const refusedUrls: Array<[string, string]> = [
-  ["remote host", `postgres://${SECRET_USER}:${SECRET_PASSWORD}@${REMOTE_HOST}:5432/parker_api`],
-  ["other local database", `postgres://${SECRET_USER}:${SECRET_PASSWORD}@localhost:5433/postgres`],
+  [
+    "remote host",
+    `postgres://${SECRET_USER}:${SECRET_PASSWORD}@${REMOTE_HOST}:5432/parker_api`,
+  ],
+  [
+    "other local database",
+    `postgres://${SECRET_USER}:${SECRET_PASSWORD}@localhost:5433/postgres`,
+  ],
   ["host parameter pointing remote", `${LOCAL_URL}?host=${REMOTE_HOST}`],
 ];
 
@@ -66,67 +82,87 @@ afterEach(() => {
   vi.resetModules();
 });
 
+const doubleModes = [
+  ["eve double on", "true"],
+  ["eve double off", ""],
+] as const;
+
 describe.each(entries)("%s", (_name, load) => {
-  describe("House Player enabled", () => {
-    it.each(refusedUrls)("refuses to start on %s, without leaking credentials", async (_label, databaseUrl) => {
-      configure({ databaseUrl });
-      let failure: unknown;
-      try {
+  describe.each(doubleModes)("%s", (_mode, doubleFlag) => {
+    describe("House Player enabled", () => {
+      it.each(refusedUrls)(
+        "refuses to start on %s, without leaking credentials",
+        async (_label, databaseUrl) => {
+          configure({ databaseUrl, doubleFlag });
+          let failure: unknown;
+          try {
+            await load();
+          } catch (error) {
+            failure = error;
+          }
+          expect(failure).toBeInstanceOf(Error);
+          const text = [String((failure as Error).message), ...logged].join(
+            "\n",
+          );
+          expect(text).toContain("Refusing");
+          expect(text).not.toContain(SECRET_USER);
+          expect(text).not.toContain(SECRET_PASSWORD);
+          expect(serve).not.toHaveBeenCalled();
+        },
+      );
+
+      it("refuses to start in preview", async () => {
+        configure({
+          databaseUrl: refusedUrls[0]![1],
+          vercelEnv: "preview",
+          nodeEnv: "production",
+          doubleFlag,
+        });
+        await expect(load()).rejects.toThrow();
+        expect(serve).not.toHaveBeenCalled();
+      });
+
+      it("starts on the local parker_api database", async () => {
+        configure({ databaseUrl: LOCAL_URL, doubleFlag });
         await load();
-      } catch (error) {
-        failure = error;
-      }
-      expect(failure).toBeInstanceOf(Error);
-      const text = [String((failure as Error).message), ...logged].join("\n");
-      expect(text).toContain("Refusing");
-      expect(text).not.toContain(SECRET_USER);
-      expect(text).not.toContain(SECRET_PASSWORD);
-      expect(serve).not.toHaveBeenCalled();
+        expect(process.exit).not.toHaveBeenCalled();
+      });
     });
 
-    it("refuses to start in preview", async () => {
-      configure({ databaseUrl: refusedUrls[0]![1], vercelEnv: "preview", nodeEnv: "production" });
-      await expect(load()).rejects.toThrow();
-      expect(serve).not.toHaveBeenCalled();
-    });
+    describe("House Player not enabled", () => {
+      const remote = refusedUrls[0]![1];
 
-    it("starts on the local parker_api database", async () => {
-      configure({ databaseUrl: LOCAL_URL });
-      await load();
-      expect(process.exit).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("House Player not enabled", () => {
-    const remote = refusedUrls[0]![1];
-
-    it.each([
-      ["flag off", { houseFlag: "" }],
-      ["VERCEL_ENV=production", { vercelEnv: "production" }],
-      ["NODE_ENV=production outside preview", { nodeEnv: "production" }],
-    ])("loads on a remote database without checking: %s", async (_label, overrides) => {
-      configure({ databaseUrl: remote, ...overrides });
-      await load();
-      expect(process.exit).not.toHaveBeenCalled();
+      it.each([
+        ["flag off", { houseFlag: "" }],
+        ["VERCEL_ENV=production", { vercelEnv: "production" }],
+        ["NODE_ENV=production outside preview", { nodeEnv: "production" }],
+      ])(
+        "loads on a remote database without checking: %s",
+        async (_label, overrides) => {
+          configure({ databaseUrl: remote, doubleFlag, ...overrides });
+          await load();
+          expect(process.exit).not.toHaveBeenCalled();
+        },
+      );
     });
   });
 });
 
-describe("src/index.ts serve", () => {
+describe.each(doubleModes)("src/index.ts serve, %s", (_mode, doubleFlag) => {
   it("does not open the port when refused", async () => {
-    configure({ databaseUrl: refusedUrls[0]![1] });
+    configure({ databaseUrl: refusedUrls[0]![1], doubleFlag });
     await expect(startNodeEntry()).rejects.toThrow("process.exit(1)");
     expect(serve).not.toHaveBeenCalled();
   });
 
   it("opens the port on the local parker_api database", async () => {
-    configure({ databaseUrl: LOCAL_URL });
+    configure({ databaseUrl: LOCAL_URL, doubleFlag });
     await startNodeEntry();
     expect(serve).toHaveBeenCalledTimes(1);
   });
 
   it("opens the port without checking when House Player is off", async () => {
-    configure({ databaseUrl: refusedUrls[0]![1], houseFlag: "" });
+    configure({ databaseUrl: refusedUrls[0]![1], houseFlag: "", doubleFlag });
     await startNodeEntry();
     expect(serve).toHaveBeenCalledTimes(1);
   });
