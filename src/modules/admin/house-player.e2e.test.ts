@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
 import { db } from "../../shared/db.js";
 import { seedFixedHousePlayer } from "../../shared/seed-fixed-house-player.js";
-import { createRole, KNOWN_RULES, listRulesForRole, roleRules, roles } from "../rbac/index.js";
+import { createRole, findRoleByName, KNOWN_RULES, listRoles, listRulesForRole, removeRuleFromRole } from "../rbac/index.js";
 import { players } from "../auth/schema.js";
 import { rejectUser, updateUserRole } from "./repository.js";
 import { loginExchangeCodes, refreshTokens, users } from "./schema.js";
@@ -250,15 +250,12 @@ describe("House Player User creation", () => {
             if (prop !== "insert") return Reflect.get(target, prop, receiver);
             return (table: never) => {
               if (table === users) throw new Error("forced user insert failure");
-              if (table === roles) {
-                return {
-                  values: (value: { name: string }) => {
-                    createdRoleName = value.name;
-                    return target.insert(roles).values(value);
-                  },
-                };
-              }
-              return target.insert(table);
+              return {
+                values: (value: { name?: string } | object[]) => {
+                  if (!Array.isArray(value) && typeof value.name === "string") createdRoleName = value.name;
+                  return target.insert(table).values(value as never);
+                },
+              };
             };
           },
         });
@@ -268,7 +265,7 @@ describe("House Player User creation", () => {
     const res = await createUserRaw({ name, rules: ["admin.users.view"] });
     expect(res.status).toBe(500);
     expect(createdRoleName).toBeTruthy();
-    expect(await db.select().from(roles).where(eq(roles.name, createdRoleName as string))).toHaveLength(0);
+    expect(await findRoleByName(createdRoleName as string)).toBeUndefined();
     expect(await db.select().from(users).where(eq(users.name, name))).toHaveLength(0);
   });
 });
@@ -330,11 +327,17 @@ describe("environment gate", () => {
         body: JSON.stringify(body),
       });
     return [
-      (await send("/api/v1/admin/house-player/login", { email: "a@test.parker.local", password: "x" })).status,
+      (await send("/api/v1/admin/house-player/login", { email: approved.email, password: approved.password })).status,
       (await send("/api/v1/admin/house-player", {})).status,
-      (await send("/api/v1/admin/house-player/login-code", { userId: randomUUID() })).status,
+      (await send("/api/v1/admin/house-player/login-code", { userId: approved.userId })).status,
     ];
   }
+
+  let approved: Created;
+
+  beforeAll(async () => {
+    approved = await createUser();
+  });
 
   it("has no routes when the switch is off, VERCEL_ENV is production, or only NODE_ENV is production", async () => {
     expect(await statusesOf(await freshApp({ HOUSE_PLAYER_ENABLED: "" }))).toEqual([404, 404, 404]);
@@ -347,7 +350,7 @@ describe("environment gate", () => {
   });
 
   it("has routes when the switch is on in a non-production environment", async () => {
-    expect(await statusesOf(await freshApp({ HOUSE_PLAYER_ENABLED: "true" }))).toEqual([401, 201, 404]);
+    expect(await statusesOf(await freshApp({ HOUSE_PLAYER_ENABLED: "true" }))).toEqual([200, 201, 200]);
   });
 });
 
@@ -360,11 +363,26 @@ describe("password storage, responses and logs", () => {
     const token = (JSON.parse(loginText) as Approved).accessToken;
 
     const listText = await (await adminGet("/users", token)).text();
-    const approveText = await (await adminGet(`/users/${randomUUID()}/reject`, token, "POST")).text();
-    for (const text of [loginText, listText, approveText]) {
+    const approvedTarget = await createUser({ status: "pending" });
+    const rejectedTarget = await createUser({ status: "pending" });
+    const approveRes = await app.request(`/api/v1/admin/users/${approvedTarget.userId}/approve`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ roleName: "Viewer" }),
+    });
+    expect(approveRes.status).toBe(200);
+    const rejectRes = await adminGet(`/users/${rejectedTarget.userId}/reject`, token, "POST");
+    expect(rejectRes.status).toBe(200);
+    const approveText = await approveRes.text();
+    const rejectText = await rejectRes.text();
+    for (const text of [loginText, listText, approveText, rejectText]) {
       expect(text).not.toContain("scrypt$");
       expect(text).not.toContain("passwordHash");
       expect(text).not.toContain(created.password);
+    }
+    for (const text of [approveText, rejectText]) {
+      expect(text).not.toContain(approvedTarget.password);
+      expect(text).not.toContain(rejectedTarget.password);
     }
 
     const [row] = await db.select().from(users).where(eq(users.id, created.userId));
@@ -437,13 +455,13 @@ describe("fixed House Player User seed", () => {
   }
 
   async function roleRows(name: string) {
-    return db.select().from(roles).where(eq(roles.name, name));
+    return (await listRoles()).filter((role) => role.name === name);
   }
 
   it("is repeatable, keeps one User and one Role, new password wins", async () => {
     const { playerEmail, userEmail, roleName } = names();
-    await seedFixedHousePlayer(url, "fake-seed-password-one", playerEmail, userEmail, roleName);
-    await seedFixedHousePlayer(url, "fake-seed-password-two", playerEmail, userEmail, roleName);
+    await seedFixedHousePlayer(url, "fake-seed-password-one", { playerEmail, userEmail, userRoleName: roleName });
+    await seedFixedHousePlayer(url, "fake-seed-password-two", { playerEmail, userEmail, userRoleName: roleName });
 
     const userList = await userRows(userEmail);
     const roleList = await roleRows(roleName);
@@ -463,14 +481,14 @@ describe("fixed House Player User seed", () => {
 
   it("restores a removed rule and an unapproved state on re-run", async () => {
     const { playerEmail, userEmail, roleName } = names();
-    await seedFixedHousePlayer(url, "fake-seed-password", playerEmail, userEmail, roleName);
+    await seedFixedHousePlayer(url, "fake-seed-password", { playerEmail, userEmail, userRoleName: roleName });
     const [role] = await roleRows(roleName);
     const [user] = await userRows(userEmail);
 
-    await db.delete(roleRules).where(eq(roleRules.roleId, role.id));
+    for (const rule of ALL_RULES) await removeRuleFromRole(role.id, rule);
     await db.update(users).set({ roleId: null, rejectedAt: new Date() }).where(eq(users.id, user.id));
 
-    await seedFixedHousePlayer(url, "fake-seed-password", playerEmail, userEmail, roleName);
+    await seedFixedHousePlayer(url, "fake-seed-password", { playerEmail, userEmail, userRoleName: roleName });
     expect([...(await listRulesForRole(role.id))].sort()).toEqual([...ALL_RULES].sort());
     const [restored] = await userRows(userEmail);
     expect(restored.roleId).toBe(role.id);
@@ -483,7 +501,7 @@ describe("fixed House Player User seed", () => {
     ["other local database", "postgres://parker:parker@localhost:5433/other_db"],
   ])("refuses %s and writes nothing", async (_label, badUrl) => {
     const { playerEmail, userEmail, roleName } = names();
-    await expect(seedFixedHousePlayer(badUrl, "fake-seed-password", playerEmail, userEmail, roleName)).rejects.toThrow();
+    await expect(seedFixedHousePlayer(badUrl, "fake-seed-password", { playerEmail, userEmail, userRoleName: roleName })).rejects.toThrow();
     expect(await userRows(userEmail)).toHaveLength(0);
     expect(await roleRows(roleName)).toHaveLength(0);
     expect(await db.select().from(players).where(eq(players.email, playerEmail))).toHaveLength(0);
@@ -491,7 +509,7 @@ describe("fixed House Player User seed", () => {
 
   it("refuses without a password and writes nothing", async () => {
     const { playerEmail, userEmail, roleName } = names();
-    await expect(seedFixedHousePlayer(url, undefined, playerEmail, userEmail, roleName)).rejects.toThrow(
+    await expect(seedFixedHousePlayer(url, undefined, { playerEmail, userEmail, userRoleName: roleName })).rejects.toThrow(
       "HOUSE_PLAYER_SEED_PASSWORD",
     );
     expect(await userRows(userEmail)).toHaveLength(0);

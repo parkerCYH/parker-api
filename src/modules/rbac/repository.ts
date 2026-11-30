@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { db } from "../../shared/db.js";
+import { db, type DbTransaction } from "../../shared/db.js";
 import { roleRules, roles } from "./schema.js";
 
 export async function listRoles() {
@@ -13,6 +13,14 @@ export async function findRoleByName(name: string) {
 
 export async function createRole(name: string) {
   const [role] = await db.insert(roles).values({ name }).returning();
+  return role;
+}
+
+export async function createRoleWithRules(tx: DbTransaction, name: string, rules: string[]) {
+  const [role] = await tx.insert(roles).values({ name }).returning();
+  if (rules.length > 0) {
+    await tx.insert(roleRules).values(rules.map((rule) => ({ roleId: role.id, rule })));
+  }
   return role;
 }
 

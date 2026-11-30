@@ -228,8 +228,13 @@ describe("fixed House Player seed", () => {
   it("is repeatable, keeps one Player and one cat, and refuses without a password", async () => {
     const email = `seed-${randomUUID()}@test.parker.local`;
     const url = process.env.DATABASE_URL;
-    const first = await seedFixedHousePlayer(url, "fake-seed-password-one", email);
-    const second = await seedFixedHousePlayer(url, "fake-seed-password-two", email);
+    const targets = {
+      playerEmail: email,
+      userEmail: `seed-user-${randomUUID()}@test.parker.local`,
+      userRoleName: `seed-role-${randomUUID()}`,
+    };
+    const first = await seedFixedHousePlayer(url, "fake-seed-password-one", targets);
+    const second = await seedFixedHousePlayer(url, "fake-seed-password-two", targets);
     expect(second).toBe(first);
 
     const rows = await db.select().from(players).where(eq(players.email, email));
@@ -242,6 +247,6 @@ describe("fixed House Player seed", () => {
     expect(cats).toHaveLength(1);
 
     expect((await login(email, "fake-seed-password-one")).status).toBe(401);
-    await expect(seedFixedHousePlayer(url, undefined, email)).rejects.toThrow("HOUSE_PLAYER_SEED_PASSWORD");
+    await expect(seedFixedHousePlayer(url, undefined, targets)).rejects.toThrow("HOUSE_PLAYER_SEED_PASSWORD");
   });
 });

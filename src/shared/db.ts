@@ -12,6 +12,8 @@ attachDatabasePool(pool);
 
 export const db = drizzle(pool);
 
+export type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 export function activeDatabaseUrl(): string | undefined {
   return pool.options.connectionString;
 }

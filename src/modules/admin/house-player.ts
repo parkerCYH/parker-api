@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { generatePassword, hashPassword, verifyPassword } from "../auth/password.js";
+import { generatePassword, hashPassword, verifyPassword } from "../auth/index.js";
 import { db } from "../../shared/db.js";
-import { addRuleToRole, createRole, findRoleByName, KNOWN_RULES, roleRules, roles } from "../rbac/index.js";
+import { addRuleToRole, createRole, createRoleWithRules, findRoleByName, KNOWN_RULES } from "../rbac/index.js";
 import * as repo from "./repository.js";
 import { users } from "./schema.js";
 import { createLoginExchangeCode, issueSession, toPublicUser } from "./service.js";
@@ -36,13 +36,7 @@ export async function createHouseUser(input: { name?: string; status?: HouseUser
   return db.transaction(async (tx) => {
     let role: { id: string; name: string } | undefined;
     if (status === "approved") {
-      [role] = await tx
-        .insert(roles)
-        .values({ name: `house-player-role-${id}` })
-        .returning();
-      if (rules.length > 0) {
-        await tx.insert(roleRules).values(rules.map((rule) => ({ roleId: role!.id, rule })));
-      }
+      role = await createRoleWithRules(tx, `house-player-role-${id}`, rules);
     }
     const [user] = await tx
       .insert(users)

@@ -1,6 +1,7 @@
 export {
   addRuleToRole,
   createRole,
+  createRoleWithRules,
   deleteRole,
   findRoleByName,
   listRoles,
@@ -10,4 +11,3 @@ export {
 } from "./repository.js";
 export { KNOWN_RULES } from "./known-rules.js";
 export type { KnownRule } from "./known-rules.js";
-export { roleRules, roles } from "./schema.js";
