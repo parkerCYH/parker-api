@@ -480,7 +480,7 @@ export async function deleteCatCareDataForPlayersInTx(tx: DbTransaction, playerI
     .from(cats)
     .where(and(inArray(cats.chipPlayerId, playerIds), catIds.length > 0 ? notInArray(cats.id, catIds) : undefined))
     .limit(1);
-  const recordedOutside = await Promise.all([
+  const recordedOutsideQueries = [
     tx
       .select({ id: bowelMovements.id })
       .from(bowelMovements)
@@ -506,13 +506,14 @@ export async function deleteCatCareDataForPlayersInTx(tx: DbTransaction, playerI
       .from(bloodworkRecords)
       .where(and(inArray(bloodworkRecords.recordedBy, playerIds), outsideCats(bloodworkRecords)))
       .limit(1),
-  ]);
-  if (chipOutside.length > 0 || recordedOutside.some((rows) => rows.length > 0)) {
-    throw new HouseDeleteRejected("shared_data");
+  ];
+  if (chipOutside.length > 0) throw new HouseDeleteRejected("shared_data");
+  for (const query of recordedOutsideQueries) {
+    if ((await query).length > 0) throw new HouseDeleteRejected("shared_data");
   }
 
   if (catIds.length > 0) {
-    const foreignRows = await Promise.all([
+    const foreignRowQueries = [
       tx
         .select({ id: bowelMovements.id })
         .from(bowelMovements)
@@ -538,8 +539,10 @@ export async function deleteCatCareDataForPlayersInTx(tx: DbTransaction, playerI
         .from(bloodworkRecords)
         .where(and(inArray(bloodworkRecords.catId, catIds), notInArray(bloodworkRecords.recordedBy, playerIds)))
         .limit(1),
-    ]);
-    if (foreignRows.some((rows) => rows.length > 0)) throw new HouseDeleteRejected("shared_data");
+    ];
+    for (const query of foreignRowQueries) {
+      if ((await query).length > 0) throw new HouseDeleteRejected("shared_data");
+    }
   }
 
   const linkedAdvice = await tx
@@ -556,7 +559,17 @@ export async function deleteCatCareDataForPlayersInTx(tx: DbTransaction, playerI
     .select({ id: healthAdvice.id })
     .from(healthAdvice)
     .where(inArray(healthAdvice.requestedBy, playerIds));
-  for (const row of ownAdvice) adviceIds.add(row.id);
+  const ownAdviceIds = ownAdvice.map((row) => row.id);
+  if (ownAdviceIds.length > 0) {
+    const adviceOutside = await tx
+      .select({ id: healthAdviceBloodworkRecords.healthAdviceId })
+      .from(healthAdviceBloodworkRecords)
+      .innerJoin(bloodworkRecords, eq(bloodworkRecords.id, healthAdviceBloodworkRecords.bloodworkRecordId))
+      .where(and(inArray(healthAdviceBloodworkRecords.healthAdviceId, ownAdviceIds), outsideCats(bloodworkRecords)))
+      .limit(1);
+    if (adviceOutside.length > 0) throw new HouseDeleteRejected("shared_data");
+  }
+  for (const id of ownAdviceIds) adviceIds.add(id);
   if (adviceIds.size > 0) await tx.delete(healthAdvice).where(inArray(healthAdvice.id, [...adviceIds]));
 
   if (catIds.length > 0) await tx.delete(cats).where(inArray(cats.id, catIds));
