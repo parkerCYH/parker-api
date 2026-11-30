@@ -5,7 +5,7 @@ import { env } from "./shared/env.js";
 import { isHousePlayerEnabled } from "./shared/house-player-gate.js";
 import { errorHandler } from "./shared/error-handler.js";
 import { authRoutes, housePlayerRoutes, listAppOrigins } from "./modules/auth/index.js";
-import { adminRoutes } from "./modules/admin/index.js";
+import { adminHousePlayerRoutes, adminRoutes } from "./modules/admin/index.js";
 import { catCareRoutes } from "./modules/cat-care/index.js";
 import { eveRoutes } from "./modules/eve/index.js";
 import { usageLogMiddleware } from "./modules/usage-log/index.js";
@@ -53,6 +53,7 @@ app.get("/pin", (c) => c.json({ status: "ok" }));
 app.route("/api/v1/auth", authRoutes);
 if (isHousePlayerEnabled()) {
   app.route("/api/v1/auth/house-player", housePlayerRoutes);
+  app.route("/api/v1/admin/house-player", adminHousePlayerRoutes);
 }
 app.route("/api/v1/admin", adminRoutes);
 app.route("/api/v1/cat-care", catCareRoutes);

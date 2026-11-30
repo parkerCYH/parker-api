@@ -6,6 +6,11 @@ export async function listRoles() {
   return db.select().from(roles);
 }
 
+export async function findRoleByName(name: string) {
+  const [role] = await db.select().from(roles).where(eq(roles.name, name)).limit(1);
+  return role;
+}
+
 export async function createRole(name: string) {
   const [role] = await db.insert(roles).values({ name }).returning();
   return role;

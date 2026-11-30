@@ -25,7 +25,7 @@ async function findRoleIdByName(name: string): Promise<string | undefined> {
   return roles.find((role) => role.name === name)?.id;
 }
 
-function toPublicUser(user: {
+export function toPublicUser(user: {
   id: string;
   email: string;
   name: string;
@@ -42,7 +42,7 @@ function toPublicUser(user: {
   };
 }
 
-async function issueSession(userId: string) {
+export async function issueSession(userId: string) {
   const accessToken = await signAdminAccessToken(userId);
 
   const refreshToken = randomBytes(32).toString("hex");

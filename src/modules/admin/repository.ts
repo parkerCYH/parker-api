@@ -9,6 +9,23 @@ export async function findUserByGoogleSub(googleSub: string) {
   return user;
 }
 
+export async function findUserByEmail(email: string) {
+  const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+  return user;
+}
+
+export async function setHouseUserState(
+  userId: string,
+  input: { passwordHash: string; roleId: string; approvedAt: Date },
+) {
+  const [user] = await db
+    .update(users)
+    .set({ ...input, rejectedAt: null, updatedAt: new Date() })
+    .where(eq(users.id, userId))
+    .returning();
+  return user;
+}
+
 export async function findUserById(id: string) {
   const [user] = await db.select().from(users).where(eq(users.id, id)).limit(1);
   return user;
