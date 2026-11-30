@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq, inArray, like } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const failure = vi.hoisted(() => ({ failDeleteRoles: false }));
@@ -17,7 +17,7 @@ vi.mock("../rbac/index.js", async (importOriginal) => {
 
 import app from "../../app.js";
 import { db } from "../../shared/db.js";
-import { createRole, deleteRole, findRoleByName, listRoles } from "../rbac/index.js";
+import { createRole, deleteRole, findRoleByName, listRoles, listRulesForRole } from "../rbac/index.js";
 import { inviteWhitelist, loginExchangeCodes, refreshTokens, users } from "./schema.js";
 
 const DELETE_PATH = "/api/v1/admin/house-player/delete";
@@ -84,10 +84,20 @@ async function snapshot(userIds: string[], roleIds: string[], emails: string[]) 
   };
 }
 
-async function fixedState() {
-  const fixedUsers = await db.select().from(users).where(like(users.googleSub, "house-player-user-fixed-%"));
-  const fixedRoles = (await listRoles()).filter((role) => role.name.startsWith("house-player-role-") || role.name === "Viewer");
-  return { fixedUsers, fixedRoles };
+const FIXED_USER_EMAIL = "fixed-user@test.parker.local";
+const FIXED_PLAYER_EMAIL = "fixed-player@test.parker.local";
+const FIXED_ROLE_NAME = "House Player Fixed User";
+
+async function fixedState(): Promise<string> {
+  const fixedUsers = await db.select().from(users).where(eq(users.email, FIXED_USER_EMAIL));
+  const fixedPlayers = (await db.execute(sql`select to_jsonb(t)::text as r from app_auth.players t where t.email = ${FIXED_PLAYER_EMAIL}`)).rows;
+  const fixedRole = await findRoleByName(FIXED_ROLE_NAME);
+  expect([fixedUsers.length, fixedPlayers.length, fixedRole === undefined ? 0 : 1]).toEqual([1, 1, 1]);
+  const rules = (await listRulesForRole(fixedRole!.id)).sort();
+  expect(rules.length).toBeGreaterThan(0);
+  const roles = (await listRoles()).filter((role) => role.name === "Owner" || role.name === "SuperAdmin" || role.name === "Viewer");
+  const baseRoles = await Promise.all(roles.map(async (role) => [role, (await listRulesForRole(role.id)).sort()]));
+  return JSON.stringify([fixedUsers, fixedPlayers, fixedRole, rules, baseRoles]);
 }
 
 afterEach(async () => {
@@ -194,6 +204,16 @@ describe("House Player User delete: rejections", () => {
   it.each([
     ["ordinary User", () => insertUser(`google-${randomUUID()}`, `ordinary-${randomUUID()}@example.com`), "not_house_player"],
     [
+      "User whose google_sub alone matches the House Player format",
+      () => insertUser(`house-player-user-${randomUUID()}`, `ordinary-${randomUUID()}@example.com`),
+      "not_house_player",
+    ],
+    [
+      "User whose email alone matches the House Player format",
+      () => insertUser(`google-${randomUUID()}`, `house-player-user-${randomUUID()}@test.parker.local`),
+      "not_house_player",
+    ],
+    [
       "fixed-format User",
       () => insertUser(`house-player-user-fixed-${randomUUID()}`, `fixed-${randomUUID()}@test.parker.local`),
       "fixed_account",
@@ -211,7 +231,7 @@ describe("House Player User delete: rejections", () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "delete_rejected", reason });
     expect(await snapshot(ids, roleIds, [])).toEqual(before);
-    expect(await fixedState()).toEqual(fixedBefore);
+    expect((await fixedState()) === fixedBefore).toBe(true);
   });
 
   it("rejects when a User outside the request still uses the dedicated Role", async () => {
