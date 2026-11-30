@@ -5,7 +5,7 @@ import app from "../../app.js";
 import { db } from "../../shared/db.js";
 import { seedFixedHousePlayer } from "../../shared/seed-fixed-house-player.js";
 import { createRole, findRoleByName, KNOWN_RULES, listRoles, listRulesForRole, removeRuleFromRole } from "../rbac/index.js";
-import { players } from "../auth/schema.js";
+import { getPlayerByEmail } from "../auth/index.js";
 import { rejectUser, updateUserRole } from "./repository.js";
 import { loginExchangeCodes, refreshTokens, users } from "./schema.js";
 
@@ -504,7 +504,7 @@ describe("fixed House Player User seed", () => {
     await expect(seedFixedHousePlayer(badUrl, "fake-seed-password", { playerEmail, userEmail, userRoleName: roleName })).rejects.toThrow();
     expect(await userRows(userEmail)).toHaveLength(0);
     expect(await roleRows(roleName)).toHaveLength(0);
-    expect(await db.select().from(players).where(eq(players.email, playerEmail))).toHaveLength(0);
+    expect(await getPlayerByEmail(playerEmail)).toBeUndefined();
   });
 
   it("refuses without a password and writes nothing", async () => {
@@ -514,6 +514,6 @@ describe("fixed House Player User seed", () => {
     );
     expect(await userRows(userEmail)).toHaveLength(0);
     expect(await roleRows(roleName)).toHaveLength(0);
-    expect(await db.select().from(players).where(eq(players.email, playerEmail))).toHaveLength(0);
+    expect(await getPlayerByEmail(playerEmail)).toBeUndefined();
   });
 });

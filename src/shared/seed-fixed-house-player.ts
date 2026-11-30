@@ -25,7 +25,7 @@ export const FIXED_SEED_TARGETS: SeedTargets = {
 export async function seedFixedHousePlayer(
   connectionString: string | undefined,
   password: string | undefined,
-  targets: SeedTargets = FIXED_SEED_TARGETS,
+  targets: SeedTargets,
 ) {
   assertLocalParkerApiDatabase(connectionString);
   if (!password) {
