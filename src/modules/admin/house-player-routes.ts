@@ -1,8 +1,10 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
+import { HouseDeleteRejected } from "../../shared/house-delete-rejected.js";
 import {
   HouseUserError,
   createHouseUser,
   createHouseUserLoginCode,
+  deleteHouseUsers,
   loginHouseUser,
 } from "./house-player.js";
 
@@ -126,4 +128,34 @@ adminHousePlayerRoutes.openapi(loginCodeRoute, async (c) => {
     }
     throw error;
   }
+});
+
+const deleteBodySchema = z.object({ userIds: z.array(z.string().uuid()).min(1) });
+
+const deleteRouteDef = createRoute({
+  method: "post",
+  path: "/delete",
+  tags: ["admin-house-player"],
+  summary: "Delete House Player Users with their login data, whitelist entries and dedicated Roles (local and test environments only)",
+  request: { body: { content: { "application/json": { schema: deleteBodySchema } } } },
+  responses: {
+    200: { description: "Deleted", content: { "application/json": { schema: z.object({ deleted: z.number() }) } } },
+    409: {
+      description: "Rejected, nothing deleted",
+      content: { "application/json": { schema: z.object({ error: z.string(), reason: z.string() }) } },
+    },
+  },
+});
+
+adminHousePlayerRoutes.openapi(deleteRouteDef, async (c) => {
+  const { userIds } = c.req.valid("json");
+  try {
+    await deleteHouseUsers([...new Set(userIds)]);
+  } catch (error) {
+    if (error instanceof HouseDeleteRejected) return c.json({ error: "delete_rejected", reason: error.reason }, 409);
+    throw error;
+  }
+  const deleted = new Set(userIds).size;
+  console.info(`[admin] house-player deleted count=${deleted}`);
+  return c.json({ deleted }, 200);
 });

@@ -1,5 +1,7 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
-import { db } from "../../shared/db.js";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, notInArray, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { db, type DbTransaction } from "../../shared/db.js";
+import { HouseDeleteRejected } from "../../shared/house-delete-rejected.js";
 import {
   bloodworkRecords,
   bowelMovements,
@@ -451,4 +453,112 @@ export async function listMessagesForConversation(conversationId: string) {
     .from(messages)
     .where(eq(messages.conversationId, conversationId))
     .orderBy(asc(messages.createdAt));
+}
+
+export async function deleteCatCareDataForPlayersInTx(tx: DbTransaction, playerIds: string[]): Promise<string[]> {
+  const memberships = await tx
+    .selectDistinct({ catId: catPlayers.catId })
+    .from(catPlayers)
+    .where(inArray(catPlayers.playerId, playerIds));
+  const catIds = memberships.map((row) => row.catId);
+
+  if (catIds.length > 0) {
+    const outsiders = await tx
+      .select({ catId: catPlayers.catId })
+      .from(catPlayers)
+      .where(and(inArray(catPlayers.catId, catIds), notInArray(catPlayers.playerId, playerIds)))
+      .limit(1);
+    if (outsiders.length > 0) throw new HouseDeleteRejected("shared_cat");
+  }
+
+  const outsideCats = (table: { catId: AnyPgColumn }) =>
+    catIds.length > 0 ? notInArray(table.catId, catIds) : undefined;
+  const insideCats = (table: { catId: AnyPgColumn }) => (catIds.length > 0 ? inArray(table.catId, catIds) : sql`false`);
+
+  const chipOutside = await tx
+    .select({ id: cats.id })
+    .from(cats)
+    .where(and(inArray(cats.chipPlayerId, playerIds), catIds.length > 0 ? notInArray(cats.id, catIds) : undefined))
+    .limit(1);
+  const recordedOutside = await Promise.all([
+    tx
+      .select({ id: bowelMovements.id })
+      .from(bowelMovements)
+      .where(and(inArray(bowelMovements.recordedBy, playerIds), outsideCats(bowelMovements)))
+      .limit(1),
+    tx
+      .select({ id: weightRecords.id })
+      .from(weightRecords)
+      .where(and(inArray(weightRecords.measuredBy, playerIds), outsideCats(weightRecords)))
+      .limit(1),
+    tx
+      .select({ id: fluidInjections.id })
+      .from(fluidInjections)
+      .where(and(inArray(fluidInjections.injectedBy, playerIds), outsideCats(fluidInjections)))
+      .limit(1),
+    tx
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(and(inArray(conversations.createdBy, playerIds), outsideCats(conversations)))
+      .limit(1),
+    tx
+      .select({ id: bloodworkRecords.id })
+      .from(bloodworkRecords)
+      .where(and(inArray(bloodworkRecords.recordedBy, playerIds), outsideCats(bloodworkRecords)))
+      .limit(1),
+  ]);
+  if (chipOutside.length > 0 || recordedOutside.some((rows) => rows.length > 0)) {
+    throw new HouseDeleteRejected("shared_data");
+  }
+
+  if (catIds.length > 0) {
+    const foreignRows = await Promise.all([
+      tx
+        .select({ id: bowelMovements.id })
+        .from(bowelMovements)
+        .where(and(inArray(bowelMovements.catId, catIds), notInArray(bowelMovements.recordedBy, playerIds)))
+        .limit(1),
+      tx
+        .select({ id: weightRecords.id })
+        .from(weightRecords)
+        .where(and(inArray(weightRecords.catId, catIds), notInArray(weightRecords.measuredBy, playerIds)))
+        .limit(1),
+      tx
+        .select({ id: fluidInjections.id })
+        .from(fluidInjections)
+        .where(and(inArray(fluidInjections.catId, catIds), notInArray(fluidInjections.injectedBy, playerIds)))
+        .limit(1),
+      tx
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(and(inArray(conversations.catId, catIds), notInArray(conversations.createdBy, playerIds)))
+        .limit(1),
+      tx
+        .select({ id: bloodworkRecords.id })
+        .from(bloodworkRecords)
+        .where(and(inArray(bloodworkRecords.catId, catIds), notInArray(bloodworkRecords.recordedBy, playerIds)))
+        .limit(1),
+    ]);
+    if (foreignRows.some((rows) => rows.length > 0)) throw new HouseDeleteRejected("shared_data");
+  }
+
+  const linkedAdvice = await tx
+    .selectDistinct({ id: healthAdviceBloodworkRecords.healthAdviceId, requestedBy: healthAdvice.requestedBy })
+    .from(healthAdviceBloodworkRecords)
+    .innerJoin(bloodworkRecords, eq(bloodworkRecords.id, healthAdviceBloodworkRecords.bloodworkRecordId))
+    .innerJoin(healthAdvice, eq(healthAdvice.id, healthAdviceBloodworkRecords.healthAdviceId))
+    .where(insideCats(bloodworkRecords));
+  const foreignAdvice = linkedAdvice.some((row) => !playerIds.includes(row.requestedBy));
+  if (foreignAdvice) throw new HouseDeleteRejected("shared_data");
+
+  const adviceIds = new Set(linkedAdvice.map((row) => row.id));
+  const ownAdvice = await tx
+    .select({ id: healthAdvice.id })
+    .from(healthAdvice)
+    .where(inArray(healthAdvice.requestedBy, playerIds));
+  for (const row of ownAdvice) adviceIds.add(row.id);
+  if (adviceIds.size > 0) await tx.delete(healthAdvice).where(inArray(healthAdvice.id, [...adviceIds]));
+
+  if (catIds.length > 0) await tx.delete(cats).where(inArray(cats.id, catIds));
+  return catIds;
 }

@@ -2,6 +2,7 @@ import { canPlayer, getPlayerByEmail, getPlayerProfile, listPlayersWithAccess } 
 import { assertEveDoubleRecognitionReady, isEveDoubleEnabled } from "../eve/double.js";
 import { requestBloodworkRecognition, requestChatReply, requestHealthAdvice } from "../eve/index.js";
 import type { ChatCatCareData } from "../eve/index.js";
+import type { DbTransaction } from "../../shared/db.js";
 import { env } from "../../shared/env.js";
 import * as repo from "./repository.js";
 import { consumeBloodworkJob, createBloodworkJob } from "./bloodwork-jobs.js";
@@ -679,4 +680,8 @@ export async function sendMessage(
   });
 
   return { kind: "ok", stream: result.response.body!.pipeThrough(capture) };
+}
+
+export async function deleteCatCareDataForPlayers(tx: DbTransaction, playerIds: string[]): Promise<string[]> {
+  return repo.deleteCatCareDataForPlayersInTx(tx, playerIds);
 }

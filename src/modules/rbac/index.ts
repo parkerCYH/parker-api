@@ -3,6 +3,8 @@ export {
   createRole,
   createRoleWithRules,
   deleteRole,
+  deleteRolesInTx,
+  listRolesByNamesInTx,
   findRoleByName,
   listRoles,
   listRulesForRole,

@@ -25,3 +25,9 @@ export function consumeBloodworkJob(jobId: string): BloodworkJob | undefined {
 export function pendingBloodworkJobCount(): number {
   return jobs.size;
 }
+
+export function discardBloodworkJobs(input: { catIds: string[]; playerIds: string[] }): void {
+  for (const [jobId, job] of jobs) {
+    if (input.catIds.includes(job.catId) || input.playerIds.includes(job.playerId)) jobs.delete(jobId);
+  }
+}

@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db, type DbTransaction } from "../../shared/db.js";
 import { roleRules, roles } from "./schema.js";
 
@@ -51,4 +51,12 @@ export async function roleHasRule(roleId: string, rule: string): Promise<boolean
 export async function listRulesForRole(roleId: string): Promise<string[]> {
   const rows = await db.select({ rule: roleRules.rule }).from(roleRules).where(eq(roleRules.roleId, roleId));
   return rows.map((row) => row.rule);
+}
+
+export async function listRolesByNamesInTx(tx: DbTransaction, names: string[]) {
+  return tx.select().from(roles).where(inArray(roles.name, names));
+}
+
+export async function deleteRolesInTx(tx: DbTransaction, roleIds: string[]): Promise<void> {
+  await tx.delete(roles).where(inArray(roles.id, roleIds));
 }

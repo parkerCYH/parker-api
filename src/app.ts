@@ -2,6 +2,7 @@ import { swaggerUI } from "@hono/swagger-ui";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { cors } from "hono/cors";
 import { env } from "./shared/env.js";
+import { housePlayerDeleteRoutes } from "./shared/house-player-delete-routes.js";
 import { isHousePlayerEnabled } from "./shared/house-player-gate.js";
 import { errorHandler } from "./shared/error-handler.js";
 import { authRoutes, housePlayerRoutes, listAppOrigins } from "./modules/auth/index.js";
@@ -53,6 +54,7 @@ app.get("/pin", (c) => c.json({ status: "ok" }));
 app.route("/api/v1/auth", authRoutes);
 if (isHousePlayerEnabled()) {
   app.route("/api/v1/auth/house-player", housePlayerRoutes);
+  app.route("/api/v1/auth/house-player", housePlayerDeleteRoutes);
   app.route("/api/v1/admin/house-player", adminHousePlayerRoutes);
 }
 app.route("/api/v1/admin", adminRoutes);

@@ -1,5 +1,5 @@
-import { and, eq, isNull } from "drizzle-orm";
-import { db } from "../../shared/db.js";
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import { db, type DbTransaction } from "../../shared/db.js";
 import { players, playerGrants, refreshTokens } from "./schema.js";
 
 export async function findPlayerByGoogleSub(googleSub: string) {
@@ -76,4 +76,12 @@ export async function revokeAccess(playerId: string, rule: string): Promise<void
 
 export async function setPlayerPasswordHash(playerId: string, passwordHash: string): Promise<void> {
   await db.update(players).set({ passwordHash, updatedAt: new Date() }).where(eq(players.id, playerId));
+}
+
+export async function listPlayersByIdsInTx(tx: DbTransaction, ids: string[]) {
+  return tx.select().from(players).where(inArray(players.id, ids));
+}
+
+export async function deletePlayersInTx(tx: DbTransaction, ids: string[]): Promise<void> {
+  await tx.delete(players).where(inArray(players.id, ids));
 }

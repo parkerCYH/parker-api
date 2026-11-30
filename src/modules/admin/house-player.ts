@@ -1,9 +1,19 @@
 import { randomUUID } from "node:crypto";
+import { and, inArray, isNotNull, notInArray, or } from "drizzle-orm";
 import { generatePassword, hashPassword, verifyPassword } from "../auth/index.js";
-import { db } from "../../shared/db.js";
-import { addRuleToRole, createRole, createRoleWithRules, findRoleByName, KNOWN_RULES } from "../rbac/index.js";
+import { db, type DbTransaction } from "../../shared/db.js";
+import { HouseDeleteRejected } from "../../shared/house-delete-rejected.js";
+import {
+  addRuleToRole,
+  createRole,
+  createRoleWithRules,
+  deleteRolesInTx,
+  findRoleByName,
+  KNOWN_RULES,
+  listRolesByNamesInTx,
+} from "../rbac/index.js";
 import * as repo from "./repository.js";
-import { users } from "./schema.js";
+import { inviteWhitelist, loginExchangeCodes, refreshTokens, users } from "./schema.js";
 import { createLoginExchangeCode, issueSession, toPublicUser } from "./service.js";
 
 export const HOUSE_USER_EMAIL_DOMAIN = "test.parker.local";
@@ -127,4 +137,62 @@ export async function upsertFixedHouseUser(input: {
   });
   await repo.setHouseUserState(user.id, { passwordHash, roleId: role.id, approvedAt: user.approvedAt ?? new Date() });
   return user.id;
+}
+
+const GENERATED_USER_GOOGLE_SUB = /^house-player-user-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+export async function deleteHouseUsers(userIds: string[]): Promise<void> {
+  await db.transaction(async (tx) => {
+    await deleteHouseUsersInTx(tx, userIds);
+  });
+}
+
+export async function deleteHouseUsersInTx(tx: DbTransaction, ids: string[]): Promise<void> {
+  const found = await tx.select().from(users).where(inArray(users.id, ids));
+  if (found.length !== ids.length) throw new HouseDeleteRejected("not_found");
+
+  const roleNames: string[] = [];
+  for (const user of found) {
+    if (user.googleSub.startsWith(`${HOUSE_USER_GOOGLE_SUB_PREFIX}fixed-`)) {
+      throw new HouseDeleteRejected("fixed_account");
+    }
+    const match = GENERATED_USER_GOOGLE_SUB.exec(user.googleSub);
+    if (!match || user.email !== `house-player-user-${match[1]}@${HOUSE_USER_EMAIL_DOMAIN}`) {
+      throw new HouseDeleteRejected("not_house_player");
+    }
+    roleNames.push(`house-player-role-${match[1]}`);
+  }
+
+  const roleIds = (await listRolesByNamesInTx(tx, roleNames)).map((role) => role.id);
+
+  const approvedOthers = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(and(isNotNull(users.approvedBy), inArray(users.approvedBy, ids), notInArray(users.id, ids)))
+    .limit(1);
+  if (approvedOthers.length > 0) throw new HouseDeleteRejected("approved_other_user");
+
+  if (roleIds.length > 0) {
+    const roleUsers = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(and(inArray(users.roleId, roleIds), notInArray(users.id, ids)))
+      .limit(1);
+    const roleEntries = await tx
+      .select({ id: inviteWhitelist.id })
+      .from(inviteWhitelist)
+      .where(and(inArray(inviteWhitelist.roleId, roleIds), notInArray(inviteWhitelist.createdBy, ids)))
+      .limit(1);
+    if (roleUsers.length > 0 || roleEntries.length > 0) throw new HouseDeleteRejected("role_in_use");
+  }
+
+  const whitelistFilter =
+    roleIds.length > 0
+      ? or(inArray(inviteWhitelist.createdBy, ids), inArray(inviteWhitelist.roleId, roleIds))
+      : inArray(inviteWhitelist.createdBy, ids);
+  await tx.delete(inviteWhitelist).where(whitelistFilter);
+  await tx.delete(loginExchangeCodes).where(inArray(loginExchangeCodes.userId, ids));
+  await tx.delete(refreshTokens).where(inArray(refreshTokens.userId, ids));
+  await tx.delete(users).where(inArray(users.id, ids));
+  if (roleIds.length > 0) await deleteRolesInTx(tx, roleIds);
 }

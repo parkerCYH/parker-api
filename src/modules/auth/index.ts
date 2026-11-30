@@ -1,6 +1,6 @@
 export { authRoutes } from "./routes.js";
 export { housePlayerRoutes } from "./house-player-routes.js";
-export { upsertFixedHousePlayer } from "./house-player.js";
+export { assertDeletableHousePlayers, deleteHousePlayerRows, upsertFixedHousePlayer } from "./house-player.js";
 export { generatePassword, hashPassword, verifyPassword } from "./password.js";
 export { listAppOrigins } from "./app-domains.js";
 export {

@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import type { DbTransaction } from "../../shared/db.js";
+import { HouseDeleteRejected } from "../../shared/house-delete-rejected.js";
 import { generatePassword, hashPassword, verifyPassword } from "./password.js";
 import * as repo from "./repository.js";
 import { canPlayer, grantAccess, issueSession } from "./service.js";
@@ -57,4 +59,21 @@ export async function upsertFixedHousePlayer(input: { email: string; name: strin
     passwordHash,
   });
   return player.id;
+}
+
+const GENERATED_PLAYER_GOOGLE_SUB = /^house-player-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+export async function assertDeletableHousePlayers(tx: DbTransaction, ids: string[]): Promise<void> {
+  const found = await repo.listPlayersByIdsInTx(tx, ids);
+  if (found.length !== ids.length) throw new HouseDeleteRejected("not_found");
+  for (const player of found) {
+    if (player.googleSub.startsWith("house-player-fixed-")) throw new HouseDeleteRejected("fixed_account");
+    const match = GENERATED_PLAYER_GOOGLE_SUB.exec(player.googleSub);
+    const expectedEmail = match ? `house-player-${match[1]}@${HOUSE_PLAYER_EMAIL_DOMAIN}` : undefined;
+    if (!expectedEmail || player.email !== expectedEmail) throw new HouseDeleteRejected("not_house_player");
+  }
+}
+
+export async function deleteHousePlayerRows(tx: DbTransaction, ids: string[]): Promise<void> {
+  await repo.deletePlayersInTx(tx, ids);
 }
