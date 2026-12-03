@@ -1,13 +1,21 @@
 import { randomUUID } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
-import { db } from "../../shared/db.js";
 import { seedFixedHousePlayer } from "../../shared/seed-fixed-house-player.js";
 import { createRole, findRoleByName, KNOWN_RULES, listRoles, listRulesForRole, removeRuleFromRole } from "../rbac/index.js";
 import { getPlayerByEmail } from "../auth/index.js";
+import {
+  countLoginCodesOfUsers,
+  expireLoginCodesOfUser,
+  failNextUserInsertInTransaction,
+  findUserRowById,
+  findUserRowsByEmail,
+  findUserRowsByName,
+  listRefreshTokenRowsOfUser,
+  markUserRejectedWithoutRole,
+  spyOnHouseUserTransaction,
+} from "./index.js";
 import { rejectUser, updateUserRole } from "./repository.js";
-import { loginExchangeCodes, refreshTokens, users } from "./schema.js";
 
 const ALL_RULES = KNOWN_RULES.map((entry) => entry.rule);
 
@@ -150,7 +158,7 @@ describe("House Player User login by status", () => {
     const res = await login(created.email, created.password);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: "pending", userId: created.userId });
-    const tokens = await db.select().from(refreshTokens).where(eq(refreshTokens.userId, created.userId));
+    const tokens = await listRefreshTokenRowsOfUser(created.userId);
     expect(tokens).toHaveLength(0);
   });
 
@@ -223,7 +231,7 @@ describe("House Player User creation", () => {
   });
 
   it("rejects unknown rules, mixed rules, and rules on pending or rejected, writing nothing", async () => {
-    const transaction = vi.spyOn(db, "transaction");
+    const transaction = await spyOnHouseUserTransaction();
     const name = `Rejected ${randomUUID()}`;
     const bad = [
       { rules: ["not.a.rule"] },
@@ -236,37 +244,17 @@ describe("House Player User creation", () => {
       expect(res.status).toBe(400);
     }
     expect(transaction).not.toHaveBeenCalled();
-    expect(await db.select().from(users).where(eq(users.name, name))).toHaveLength(0);
+    expect(await findUserRowsByName(name)).toHaveLength(0);
   });
 
   it("leaves no User, Role or Rule when the User insert fails", async () => {
     const name = `Failing ${randomUUID()}`;
-    const realTransaction = db.transaction.bind(db);
-    let createdRoleName: string | undefined;
-    vi.spyOn(db, "transaction").mockImplementationOnce((callback) =>
-      realTransaction(async (tx) => {
-        const wrapped = new Proxy(tx, {
-          get(target, prop, receiver) {
-            if (prop !== "insert") return Reflect.get(target, prop, receiver);
-            return (table: never) => {
-              if (table === users) throw new Error("forced user insert failure");
-              return {
-                values: (value: { name?: string } | object[]) => {
-                  if (!Array.isArray(value) && typeof value.name === "string") createdRoleName = value.name;
-                  return target.insert(table).values(value as never);
-                },
-              };
-            };
-          },
-        });
-        return callback(wrapped as never);
-      }),
-    );
+    const fault = await failNextUserInsertInTransaction();
     const res = await createUserRaw({ name, rules: ["admin.users.view"] });
     expect(res.status).toBe(500);
-    expect(createdRoleName).toBeTruthy();
-    expect(await findRoleByName(createdRoleName as string)).toBeUndefined();
-    expect(await db.select().from(users).where(eq(users.name, name))).toHaveLength(0);
+    expect(fault.createdRoleName).toBeTruthy();
+    expect(await findRoleByName(fault.createdRoleName as string)).toBeUndefined();
+    expect(await findUserRowsByName(name)).toHaveLength(0);
   });
 });
 
@@ -280,10 +268,7 @@ describe("House Player User one-time login code", () => {
     expect((await exchange(code)).status).not.toBe(200);
 
     const expiring = (await (await loginCode(created.userId)).json()) as { code: string };
-    await db
-      .update(loginExchangeCodes)
-      .set({ expiresAt: new Date(Date.now() - 1000) })
-      .where(eq(loginExchangeCodes.userId, created.userId));
+    await expireLoginCodesOfUser(created.userId);
     expect((await exchange(expiring.code)).status).not.toBe(200);
   });
 
@@ -299,11 +284,7 @@ describe("House Player User one-time login code", () => {
     expect((await loginCode(rejected.userId)).status).toBe(409);
     expect((await loginCode(randomUUID())).status).toBe(404);
 
-    const rows = await db
-      .select()
-      .from(loginExchangeCodes)
-      .where(inArray(loginExchangeCodes.userId, [real.userId, pending.userId, rejected.userId]));
-    expect(rows).toHaveLength(0);
+    expect(await countLoginCodesOfUsers([real.userId, pending.userId, rejected.userId])).toBe(0);
   });
 });
 
@@ -385,7 +366,7 @@ describe("password storage, responses and logs", () => {
       expect(text).not.toContain(rejectedTarget.password);
     }
 
-    const [row] = await db.select().from(users).where(eq(users.id, created.userId));
+    const row = (await findUserRowById(created.userId))!;
     expect(row.passwordHash).toMatch(/^scrypt\$/);
     expect(JSON.stringify(row)).not.toContain(created.password);
 
@@ -451,7 +432,7 @@ describe("fixed House Player User seed", () => {
   }
 
   async function userRows(email: string) {
-    return db.select().from(users).where(eq(users.email, email));
+    return findUserRowsByEmail(email);
   }
 
   async function roleRows(name: string) {
@@ -486,7 +467,7 @@ describe("fixed House Player User seed", () => {
     const [user] = await userRows(userEmail);
 
     for (const rule of ALL_RULES) await removeRuleFromRole(role.id, rule);
-    await db.update(users).set({ roleId: null, rejectedAt: new Date() }).where(eq(users.id, user.id));
+    await markUserRejectedWithoutRole(user.id);
 
     await seedFixedHousePlayer(url, "fake-seed-password", { playerEmail, userEmail, userRoleName: roleName });
     expect([...(await listRulesForRole(role.id))].sort()).toEqual([...ALL_RULES].sort());
