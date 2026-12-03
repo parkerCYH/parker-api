@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
 import { seedFixedHousePlayer } from "../../shared/seed-fixed-house-player.js";
-import { createRole, findRoleByName, KNOWN_RULES, listRoles, listRulesForRole, removeRuleFromRole } from "../rbac/index.js";
+import { createRole, deleteRole, findRoleByName, KNOWN_RULES, listRoles, listRulesForRole, removeRuleFromRole } from "../rbac/index.js";
 import { getPlayerByEmail } from "../auth/index.js";
+import { deletePlayerRowsById, findPlayerRowsByEmail } from "../auth/testing.js";
+import { cleanupCatCareRows, findCatIdsOfPlayers } from "../cat-care/testing.js";
 import {
+  cleanupHouseUserRows,
   countLoginCodesOfUsers,
   expireLoginCodesOfUser,
   failNextUserInsertInTransaction,
@@ -18,6 +21,40 @@ import {
 import { rejectUser, updateUserRole } from "./repository.js";
 
 const ALL_RULES = KNOWN_RULES.map((entry) => entry.rule);
+
+const createdUserIds = new Set<string>();
+const createdUserEmails = new Set<string>();
+const createdPlayerEmails = new Set<string>();
+const createdRoleIds = new Set<string>();
+const createdRoleNames = new Set<string>();
+
+async function trackCreated(res: Response) {
+  if (res.status !== 201) return;
+  const created = (await res.clone().json()) as { userId?: string; email?: string; roleId?: string };
+  if (created.userId) createdUserIds.add(created.userId);
+  if (created.email) createdUserEmails.add(created.email);
+  if (created.roleId) createdRoleIds.add(created.roleId);
+}
+
+afterAll(async () => {
+  const userIds = new Set(createdUserIds);
+  for (const email of createdUserEmails) {
+    for (const row of await findUserRowsByEmail(email)) userIds.add(row.id);
+  }
+  const playerIds: string[] = [];
+  for (const email of createdPlayerEmails) {
+    for (const row of await findPlayerRowsByEmail(email)) playerIds.push(row.id);
+  }
+  const catIds = await findCatIdsOfPlayers(playerIds);
+  await cleanupCatCareRows({ catIds, playerIds });
+  await deletePlayerRowsById(playerIds);
+  await cleanupHouseUserRows({ emails: [...createdUserEmails], userIds: [...userIds] });
+  for (const name of createdRoleNames) {
+    const role = await findRoleByName(name);
+    if (role) createdRoleIds.add(role.id);
+  }
+  for (const roleId of createdRoleIds) await deleteRole(roleId);
+});
 
 interface Created {
   userId: string;
@@ -44,8 +81,10 @@ function post(path: string, body: unknown, headers: Record<string, string> = {})
   });
 }
 
-function createUserRaw(body: Record<string, unknown> = {}) {
-  return post("/api/v1/admin/house-player", body);
+async function createUserRaw(body: Record<string, unknown> = {}) {
+  const res = await post("/api/v1/admin/house-player", body);
+  await trackCreated(res);
+  return res;
 }
 
 async function createUser(body: Record<string, unknown> = {}): Promise<Created> {
@@ -113,6 +152,7 @@ function googleProfile(label: string) {
 
 async function createGoogleOnlyUser(label: string) {
   const profile = googleProfile(label);
+  createdUserEmails.add(profile.email);
   const result = await googleLogin(profile);
   expect(result.status).toBe("pending");
   return { profile, userId: result.userId as string };
@@ -275,6 +315,7 @@ describe("House Player User one-time login code", () => {
   it("refuses real Users and unapproved House Players and stores nothing", async () => {
     const real = await createGoogleOnlyUser("real");
     const role = await createRole(`real-role-${randomUUID()}`);
+    createdRoleIds.add(role.id);
     await updateUserRole(real.userId, { roleId: role.id, approvedBy: real.userId, approvedAt: new Date() });
     const pending = await createUser({ status: "pending" });
     const rejected = await createUser({ status: "rejected" });
@@ -301,12 +342,15 @@ describe("environment gate", () => {
   }
 
   async function statusesOf(target: typeof app) {
-    const send = (path: string, body: unknown) =>
-      target.request(path, {
+    const send = async (path: string, body: unknown) => {
+      const res = await target.request(path, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
+      await trackCreated(res);
+      return res;
+    };
     return [
       (await send("/api/v1/admin/house-player/login", { email: approved.email, password: approved.password })).status,
       (await send("/api/v1/admin/house-player", {})).status,
@@ -387,6 +431,7 @@ describe("Player and User tokens do not cross", () => {
       body: JSON.stringify({}),
     });
     const player = (await res.json()) as { playerId: string; email: string; password: string };
+    createdPlayerEmails.add(player.email);
     const loginRes = await app.request("/api/v1/auth/house-player/login", {
       method: "POST",
       headers: { "content-type": "application/json", referer: "http://test.cat-care.local/login" },
@@ -424,11 +469,15 @@ describe("fixed House Player User seed", () => {
 
   function names() {
     const id = randomUUID();
-    return {
+    const result = {
       playerEmail: `seed-player-${id}@test.parker.local`,
       userEmail: `seed-user-${id}@test.parker.local`,
       roleName: `seed-role-${id}`,
     };
+    createdPlayerEmails.add(result.playerEmail);
+    createdUserEmails.add(result.userEmail);
+    createdRoleNames.add(result.roleName);
+    return result;
   }
 
   async function userRows(email: string) {
