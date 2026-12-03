@@ -9,7 +9,8 @@ import {
   CatResponse,
   UNAUTHORIZED_PROFILE,
   OTHER_APP_REFERER,
-  cleanupCatCareRoutesData,
+  cleanupCatCareRoutesAfterEach,
+  cleanupCatCareRoutesAfterAll,
 } from "./routes.e2e.helpers.js";
 
 describe("cat-care routes", () => {
@@ -26,11 +27,11 @@ describe("cat-care routes", () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
-    await cleanupCatCareRoutesData({ includeShared: false });
+    await cleanupCatCareRoutesAfterEach();
   });
 
   afterAll(async () => {
-    await cleanupCatCareRoutesData({ includeShared: true });
+    await cleanupCatCareRoutesAfterAll();
   });
 
   it("rejects requests without an access token", async () => {
@@ -83,7 +84,6 @@ describe("cat-care routes", () => {
     });
     const cat = (await createRes.json()) as CatResponse;
 
-    // 讓另一個有 catCare.access 但不是這隻貓成員的 Player 來查
     const otherProfile = {
       sub: `google-other-${randomUUID()}`,
       email: `other-${randomUUID()}@example.com`,
@@ -132,7 +132,6 @@ describe("cat-care routes", () => {
     const archived = (await archiveRes.json()) as CatResponse & { archivedAt: string };
     expect(archived.archivedAt).toBeTruthy();
 
-    // Player app 的 list/get 預設排除已封存的貓咪,視同不存在
     const listRes = await app.request("/api/v1/cat-care/cats", {
       headers: { authorization: `Bearer ${authorizedToken}` },
     });
@@ -144,7 +143,6 @@ describe("cat-care routes", () => {
     });
     expect(getRes.status).toBe(404);
 
-    // admin gateway 的 listAllCats() 仍看得到,且帶 archivedAt
     const allCats = await listAllCats();
     const gatewayCat = allCats.find((c) => c.id === cat.id);
     expect(gatewayCat?.archivedAt).toBeTruthy();
@@ -187,7 +185,6 @@ describe("cat-care routes", () => {
     });
     const cat = (await createRes.json()) as CatResponse;
 
-    // 只送 name,birthdate/notes 應維持不變(partial update)
     const updateRes = await app.request(`/api/v1/cat-care/cats/${cat.id}`, {
       method: "PATCH",
       headers: {

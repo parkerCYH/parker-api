@@ -6,7 +6,8 @@ import {
   loginPlayer,
   CatResponse,
   newCatCarePlayer,
-  cleanupCatCareRoutesData,
+  cleanupCatCareRoutesAfterEach,
+  cleanupCatCareRoutesAfterAll,
 } from "./routes.e2e.helpers.js";
 
 describe("cat-care routes", () => {
@@ -18,11 +19,11 @@ describe("cat-care routes", () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
-    await cleanupCatCareRoutesData({ includeShared: false });
+    await cleanupCatCareRoutesAfterEach();
   });
 
   afterAll(async () => {
-    await cleanupCatCareRoutesData({ includeShared: true });
+    await cleanupCatCareRoutesAfterAll();
   });
 
   describe("health advice history (票 23)", () => {

@@ -6,7 +6,8 @@ import {
   loginPlayer,
   CatResponse,
   newCatCarePlayer,
-  cleanupCatCareRoutesData,
+  cleanupCatCareRoutesAfterEach,
+  cleanupCatCareRoutesAfterAll,
 } from "./routes.e2e.helpers.js";
 
 describe("cat-care routes", () => {
@@ -18,11 +19,11 @@ describe("cat-care routes", () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
-    await cleanupCatCareRoutesData({ includeShared: false });
+    await cleanupCatCareRoutesAfterEach();
   });
 
   afterAll(async () => {
-    await cleanupCatCareRoutesData({ includeShared: true });
+    await cleanupCatCareRoutesAfterAll();
   });
 
   it("records and lists fluid injections for a cat, with date-range filtering (ticket #02)", async () => {
@@ -37,8 +38,6 @@ describe("cat-care routes", () => {
     const cat = (await createRes.json()) as CatResponse;
 
     const oldDate = "2020-01-01T00:00:00.000Z";
-    // 同上一組 bowel/weight 測試的理由:非 00:00 且跟 `to=2026-06-01` 同一天,驗證 `to` 篩選
-    // 涵蓋當天結束而非當天 00:00。
     const recentDate = "2026-06-01T15:30:00.000Z";
 
     await app.request(`/api/v1/cat-care/cats/${cat.id}/fluid-injections`, {
@@ -195,7 +194,6 @@ describe("cat-care routes", () => {
     );
     expect(forbiddenEditRes.status).toBe(403);
 
-    // 從 left 切到 other 卻沒補 siteOther:合併既有紀錄後仍不合法,回 400
     const invalidSwitchRes = await app.request(
       `/api/v1/cat-care/cats/${cat.id}/fluid-injections/${record.id}`,
       {
@@ -226,7 +224,6 @@ describe("cat-care routes", () => {
     expect(updated.siteOther).toBe("tail base");
     expect(updated.volumeMl).toBe(90);
 
-    // 切回非 other 的部位:後端自動清掉殘留的 siteOther,不需要呼叫端額外傳 null
     const switchBackRes = await app.request(
       `/api/v1/cat-care/cats/${cat.id}/fluid-injections/${record.id}`,
       {

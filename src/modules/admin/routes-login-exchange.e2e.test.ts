@@ -1,17 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
+import { extractState } from "../../shared/google-login-stub.e2e.helpers.js";
 import { env } from "../../shared/env.js";
 import { expireLoginExchangeCode } from "./testing.js";
 import {
   OWNER_PROFILE,
   stubGoogleFetch,
-  extractState,
   ApprovedResponse,
   parseAdminCallbackRedirect,
   loginAs,
   setCurrentProfile,
-  cleanupAdminTestData,
+  cleanupAdminAfterEach,
+  cleanupAdminAfterAll,
 } from "./routes.e2e.helpers.js";
 
 vi.mock("../../shared/env.js", async (importOriginal) => {
@@ -28,11 +29,11 @@ describe("admin routes login-exchange", () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
-    await cleanupAdminTestData({ includeShared: false });
+    await cleanupAdminAfterEach();
   });
 
   afterAll(async () => {
-    await cleanupAdminTestData({ includeShared: true });
+    await cleanupAdminAfterAll();
   });
 
   it("redirects an approved login to ADMIN_DASHBOARD_URL with a one-time code, exchangeable for real tokens (ADR-0008)", async () => {
@@ -113,8 +114,6 @@ describe("admin routes login-exchange", () => {
   it("rejects exchanging the same code a second time", async () => {
     const login = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
 
-    // loginAs 已經內部用掉了那組 code(exchange 只能用一次),用它拿到的 accessToken 反推
-    // 不到原始 code,所以這裡自己重新走一次 callback 拿一組新的 code 來測「用兩次」。
     setCurrentProfile(OWNER_PROFILE);
     stubGoogleFetch();
 

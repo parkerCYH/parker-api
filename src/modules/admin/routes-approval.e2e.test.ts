@@ -10,7 +10,8 @@ import {
   ApprovedResponse,
   loginAs,
   loginWithRole,
-  cleanupAdminTestData,
+  cleanupAdminAfterEach,
+  cleanupAdminAfterAll,
 } from "./routes.e2e.helpers.js";
 
 vi.mock("../../shared/env.js", async (importOriginal) => {
@@ -27,11 +28,11 @@ describe("admin routes approval", () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
-    await cleanupAdminTestData({ includeShared: false });
+    await cleanupAdminAfterEach();
   });
 
   afterAll(async () => {
-    await cleanupAdminTestData({ includeShared: true });
+    await cleanupAdminAfterAll();
   });
 
   it("bootstraps the first User via SUPER_ADMIN_EMAILS with Owner role (ADR-0007)", async () => {
@@ -162,7 +163,6 @@ describe("admin routes approval", () => {
     };
     const superAdmin = await loginWithRole(superAdminProfile, "SuperAdmin");
 
-    // SuperAdmin 沒有 rbac.roles.manage(那是 Owner 專屬),舊的角色名稱特判會讓這裡誤放行
     const res = await app.request("/api/v1/admin/roles", {
       headers: { authorization: `Bearer ${superAdmin.accessToken}` },
     });
@@ -274,7 +274,6 @@ describe("admin routes approval", () => {
     const patchedBody = (await patchRes.json()) as { status: string };
     expect(patchedBody.status).toBe("approved");
 
-    // Viewer 沒有 admin.users.approve,升級成 SuperAdmin 之後應該有了
     expect(await canUser(viewer.user.id, "admin.users.approve")).toBe(true);
   });
 });

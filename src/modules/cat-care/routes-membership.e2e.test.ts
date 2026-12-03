@@ -7,7 +7,8 @@ import {
   loginPlayer,
   CatResponse,
   newCatCarePlayer,
-  cleanupCatCareRoutesData,
+  cleanupCatCareRoutesAfterEach,
+  cleanupCatCareRoutesAfterAll,
 } from "./routes.e2e.helpers.js";
 
 describe("cat-care routes", () => {
@@ -19,11 +20,11 @@ describe("cat-care routes", () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
-    await cleanupCatCareRoutesData({ includeShared: false });
+    await cleanupCatCareRoutesAfterEach();
   });
 
   afterAll(async () => {
-    await cleanupCatCareRoutesData({ includeShared: true });
+    await cleanupCatCareRoutesAfterAll();
   });
 
   it("lets a member invite an existing Player by email, who then gains access (ticket #24)", async () => {
@@ -39,7 +40,6 @@ describe("cat-care routes", () => {
 
     const invitee = await newCatCarePlayer("invitee");
 
-    // 邀請前,對方看不到這隻貓
     const beforeRes = await app.request(`/api/v1/cat-care/cats/${cat.id}`, {
       headers: { authorization: `Bearer ${invitee.accessToken}` },
     });
@@ -137,13 +137,11 @@ describe("cat-care routes", () => {
     });
     expect(leaveRes.status).toBe(204);
 
-    // 已經退出了,不再是 member
     const afterRes = await app.request(`/api/v1/cat-care/cats/${cat.id}`, {
       headers: { authorization: `Bearer ${member.accessToken}` },
     });
     expect(afterRes.status).toBe(404);
 
-    // 再退一次(已經不是 member)回 404
     const secondLeaveRes = await app.request(`/api/v1/cat-care/cats/${cat.id}/players/me`, {
       method: "DELETE",
       headers: { authorization: `Bearer ${member.accessToken}` },
@@ -192,7 +190,6 @@ describe("cat-care routes", () => {
       body: JSON.stringify({ email: successor.profile.email }),
     });
 
-    // 還不是成員的人不能被設成晶片責任人
     const nonMember = await newCatCarePlayer("chip-non-member");
     const rejectedRes = await app.request(`/api/v1/cat-care/cats/${cat.id}/chip-player`, {
       method: "PUT",
@@ -204,7 +201,6 @@ describe("cat-care routes", () => {
     });
     expect(rejectedRes.status).toBe(409);
 
-    // 設定 authorizedToken 的 player 為晶片責任人
     const setRes = await app.request(`/api/v1/cat-care/cats/${cat.id}/chip-player`, {
       method: "PUT",
       headers: {
@@ -217,7 +213,6 @@ describe("cat-care routes", () => {
     const cat1 = (await setRes.json()) as CatResponse;
     expect(cat1.chipPlayerId).toBeTruthy();
 
-    // 責任人本人不能直接退出
     const blockedLeaveRes = await app.request(`/api/v1/cat-care/cats/${cat.id}/players/me`, {
       method: "DELETE",
       headers: { authorization: `Bearer ${authorizedToken}` },
@@ -226,7 +221,6 @@ describe("cat-care routes", () => {
     const blockedBody = (await blockedLeaveRes.json()) as { error: string };
     expect(blockedBody.error).toBe("chip_holder");
 
-    // 轉移給另一位既有成員
     const transferRes = await app.request(`/api/v1/cat-care/cats/${cat.id}/chip-player`, {
       method: "PUT",
       headers: {
@@ -237,7 +231,6 @@ describe("cat-care routes", () => {
     });
     expect(transferRes.status).toBe(200);
 
-    // 轉移之後,原本的責任人可以退出了(即使退到只剩責任人一人也允許)
     const leaveAfterTransferRes = await app.request(`/api/v1/cat-care/cats/${cat.id}/players/me`, {
       method: "DELETE",
       headers: { authorization: `Bearer ${authorizedToken}` },

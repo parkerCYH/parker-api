@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { vi } from "vitest";
 import app from "../../app.js";
+import { extractState, stubGoogleFetch as stubGoogleFetchWith } from "../../shared/google-login-stub.e2e.helpers.js";
 import { grantAccess, verifyPlayerAccessToken } from "../auth/index.js";
 import { deletePlayerRowsById } from "../auth/testing.js";
 import { cleanupCatCareRows, findCatIdsOfPlayers } from "./testing.js";
 
 export const CAT_CARE_REFERER = "http://test.cat-care.local/login";
-// 另一個跟 catCare 無關的 app,用來證明「登入成功、拿到有效 token」不等於「對 catCare 有權限」
 export const OTHER_APP_REFERER = "http://test.other-app.local/login";
 
 export const AUTHORIZED_PROFILE = {
@@ -35,21 +34,28 @@ async function trackPlayer(accessToken: string, shared: boolean) {
   (shared ? sharedPlayerIds : extraPlayerIds).add(playerId);
 }
 
-const pendingCatIds = new Set<string>();
+const deferredCatIds = new Set<string>();
 
-export async function cleanupCatCareRoutesData(options: { includeShared: boolean }) {
-  const playerIds = [...extraPlayerIds, ...(options.includeShared ? sharedPlayerIds : [])];
-  extraPlayerIds.clear();
-  if (options.includeShared) sharedPlayerIds.clear();
-  for (const catId of await findCatIdsOfPlayers(playerIds)) pendingCatIds.add(catId);
-  if (options.includeShared) {
-    const catIds = [...pendingCatIds];
-    pendingCatIds.clear();
-    await cleanupCatCareRows({ catIds, playerIds });
-  } else {
-    await cleanupCatCareRows({ catIds: [], playerIds });
-  }
+async function deletePlayers(playerIds: string[], catIds: string[]) {
+  await cleanupCatCareRows({ catIds, playerIds });
   await deletePlayerRowsById(playerIds);
+}
+
+export async function cleanupCatCareRoutesAfterEach() {
+  const playerIds = [...extraPlayerIds];
+  extraPlayerIds.clear();
+  for (const catId of await findCatIdsOfPlayers(playerIds)) deferredCatIds.add(catId);
+  await deletePlayers(playerIds, []);
+}
+
+export async function cleanupCatCareRoutesAfterAll() {
+  const playerIds = [...extraPlayerIds, ...sharedPlayerIds];
+  extraPlayerIds.clear();
+  sharedPlayerIds.clear();
+  for (const catId of await findCatIdsOfPlayers(playerIds)) deferredCatIds.add(catId);
+  const catIds = [...deferredCatIds];
+  deferredCatIds.clear();
+  await deletePlayers(playerIds, catIds);
 }
 
 export function setCurrentProfile(profile: typeof AUTHORIZED_PROFILE) {
@@ -57,26 +63,7 @@ export function setCurrentProfile(profile: typeof AUTHORIZED_PROFILE) {
 }
 
 export function stubGoogleFetch() {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: string | URL | Request) => {
-      const url = typeof input === "string" ? input : input.toString();
-
-      if (url.startsWith("https://oauth2.googleapis.com/token")) {
-        return new Response(JSON.stringify({ access_token: "fake-google-access-token" }), { status: 200 });
-      }
-
-      if (url.startsWith("https://www.googleapis.com/oauth2/v3/userinfo")) {
-        return new Response(JSON.stringify(currentProfile), { status: 200 });
-      }
-
-      throw new Error(`unexpected fetch to ${url}`);
-    }),
-  );
-}
-
-export function extractState(location: string): string {
-  return new URL(location).searchParams.get("state") ?? "";
+  stubGoogleFetchWith(() => currentProfile);
 }
 
 export interface ForbiddenLoginResponse {
@@ -95,11 +82,6 @@ export async function attemptLogin(referer: string) {
     headers: { cookie },
   });
 }
-
-// 先登入一次拿到 playerId,granting 之後的規則,再登入一次拿到真正的 token——跟
-// auth/admin module 的 e2e 測試同一套模式(ADR-0006)。cat-care 登入即自動授權
-// catCare.access(ticket #28)之後,第一次就會直接成功,不會被擋,所以這裡要能處理
-// 兩種結果:403(該 app 仍要人工授予,例如 otherApp)或直接 302 成功。
 export async function loginPlayer(profile: typeof AUTHORIZED_PROFILE, referer: string, rule: string) {
   currentProfile = profile;
 
@@ -133,8 +115,6 @@ export interface CatResponse {
   createdAt: string;
   chipPlayerId?: string | null;
 }
-
-// 建一個全新、有 catCare.access 的 Player,給邀請/退出/晶片轉移這類需要「另一個真人」的測試用。
 export async function newCatCarePlayer(label: string) {
   const profile = {
     sub: `google-${label}-${randomUUID()}`,

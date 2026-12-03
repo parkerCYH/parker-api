@@ -7,7 +7,8 @@ import {
   loginPlayer,
   CatResponse,
   newCatCarePlayer,
-  cleanupCatCareRoutesData,
+  cleanupCatCareRoutesAfterEach,
+  cleanupCatCareRoutesAfterAll,
 } from "./routes.e2e.helpers.js";
 
 describe("cat-care routes", () => {
@@ -19,11 +20,11 @@ describe("cat-care routes", () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
-    await cleanupCatCareRoutesData({ includeShared: false });
+    await cleanupCatCareRoutesAfterEach();
   });
 
   afterAll(async () => {
-    await cleanupCatCareRoutesData({ includeShared: true });
+    await cleanupCatCareRoutesAfterAll();
   });
 
   describe("bloodwork photo recognition (票 20)", () => {
@@ -34,8 +35,6 @@ describe("cat-care routes", () => {
       photoBytes: Uint8Array;
     }
 
-    // 用假的 eve 端點取代真正的 apps/eve,讓「parker-api 怎麼發起辨識作業」這件事可以在 CI
-    // 重現,不依賴真的 eve/Gemini 跑起來(比照 eve module 的 client.e2e.test.ts)。
     function stubEveFetch(behavior: "accept" | "reject"): RecognizeCall[] {
       const calls: RecognizeCall[] = [];
       vi.stubGlobal(
@@ -167,7 +166,6 @@ describe("cat-care routes", () => {
       });
       expect(callbackRes.status).toBe(200);
 
-      // 同一個 job id 只能消費一次(票 20 定案:一次性),第二次 callback 視為未知作業。
       const secondCallbackRes = await app.request(successCallbackPath, {
         method: "POST",
         headers: { "content-type": "application/json", "x-eve-to-parker-key": env.EVE_TO_PARKER_KEY },
@@ -228,8 +226,6 @@ describe("cat-care routes", () => {
       expect(draft.status).toBe("draft");
       expect(jobId).toBeTruthy();
 
-      // 使用者在 read-only/edit 兩態表單改了 glu、順便按下確認送出(票 09 定案:同一次 PATCH
-      // 可以同時帶欄位修改與 status 轉換,不需要拆成兩次呼叫)。
       const confirmRes = await app.request(`/api/v1/cat-care/cats/${cat.id}/bloodwork-records/${draft.id}`, {
         method: "PATCH",
         headers: { "content-type": "application/json", authorization: `Bearer ${authorizedToken}` },

@@ -9,7 +9,8 @@ import {
   ApprovedResponse,
   loginAs,
   loginWithRole,
-  cleanupAdminTestData,
+  cleanupAdminAfterEach,
+  cleanupAdminAfterAll,
   trackRoleId,
 } from "./routes.e2e.helpers.js";
 
@@ -27,11 +28,11 @@ describe("admin routes roles-users", () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
-    await cleanupAdminTestData({ includeShared: false });
+    await cleanupAdminAfterEach();
   });
 
   afterAll(async () => {
-    await cleanupAdminTestData({ includeShared: true });
+    await cleanupAdminAfterAll();
   });
 
   it("lets an Owner manage Roles and their rules end to end", async () => {
@@ -115,13 +116,11 @@ describe("admin routes roles-users", () => {
     const entries = (await listRes.json()) as Array<{ email: string }>;
     expect(entries.some((e) => e.email === invitedProfile.email)).toBe(true);
 
-    // 第一次登入就該直接核准,不是 pending
     const loginRes = await loginAs(invitedProfile);
     expect(loginRes.status).toBe(200);
     const body = (await loginRes.json()) as ApprovedResponse;
     expect(body.status).toBe("approved");
 
-    // 套用的是白名單指定的 Viewer,能看 cat-care gateway route 但不能管 Role
     const catCareRes = await app.request("/api/v1/admin/cat-care/cats", {
       headers: { authorization: `Bearer ${body.accessToken}` },
     });

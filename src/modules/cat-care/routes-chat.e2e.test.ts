@@ -7,7 +7,8 @@ import {
   loginPlayer,
   CatResponse,
   newCatCarePlayer,
-  cleanupCatCareRoutesData,
+  cleanupCatCareRoutesAfterEach,
+  cleanupCatCareRoutesAfterAll,
 } from "./routes.e2e.helpers.js";
 
 describe("cat-care routes", () => {
@@ -19,11 +20,11 @@ describe("cat-care routes", () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
-    await cleanupCatCareRoutesData({ includeShared: false });
+    await cleanupCatCareRoutesAfterEach();
   });
 
   afterAll(async () => {
-    await cleanupCatCareRoutesData({ includeShared: true });
+    await cleanupCatCareRoutesAfterAll();
   });
 
   describe("chat (票 24)", () => {
@@ -93,9 +94,6 @@ describe("cat-care routes", () => {
       });
     }
 
-    // 跟票 20/22 的 stubEveFetch 都不同:票 24 是串流回應,回傳一個真的 ReadableStream
-    // (逐 chunk enqueue),而不是一次性的 JSON body,藉此驗證 parker-api 真的邊收邊轉發,
-    // 不是等 eve 整段回完才動作。
     function stubEveChatFetch(behavior: "accept" | "reject", chunks: string[] = ["Hello", " world"]): ChatCall[] {
       const calls: ChatCall[] = [];
       vi.stubGlobal(
@@ -185,8 +183,6 @@ describe("cat-care routes", () => {
 
       stubEveChatFetch("accept", ["First", " reply"]);
       const firstRes = await sendMessage(cat.id, conversation.id, "First question", authorizedToken);
-      // 比照真正的呼叫端(cat-care 前端):要把回應的串流讀完,assistant 訊息才會在 flush 時
-      // 寫入(見 service.ts 的 sendMessage/TransformStream),不然 DB 裡不會有這筆訊息。
       await firstRes.text();
 
       const calls = stubEveChatFetch("accept", ["Second reply"]);

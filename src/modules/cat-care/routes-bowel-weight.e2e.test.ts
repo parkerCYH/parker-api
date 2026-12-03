@@ -7,7 +7,8 @@ import {
   loginPlayer,
   CatResponse,
   newCatCarePlayer,
-  cleanupCatCareRoutesData,
+  cleanupCatCareRoutesAfterEach,
+  cleanupCatCareRoutesAfterAll,
 } from "./routes.e2e.helpers.js";
 
 describe("cat-care routes", () => {
@@ -19,11 +20,11 @@ describe("cat-care routes", () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
-    await cleanupCatCareRoutesData({ includeShared: false });
+    await cleanupCatCareRoutesAfterEach();
   });
 
   afterAll(async () => {
-    await cleanupCatCareRoutesData({ includeShared: true });
+    await cleanupCatCareRoutesAfterAll();
   });
 
   it("records and lists bowel movements for a cat", async () => {
@@ -123,7 +124,6 @@ describe("cat-care routes", () => {
     expect(updated.isAbnormal).toBe(true);
     expect(updated.notes).toBe("corrected");
 
-    // 另一個有 catCare.access 但不是 recorded_by 本人的 Player 不能編輯
     const otherProfile = {
       sub: `google-other-${randomUUID()}`,
       email: `other-${randomUUID()}@example.com`,
@@ -216,9 +216,6 @@ describe("cat-care routes", () => {
     const cat = (await createRes.json()) as CatResponse;
 
     const oldDate = "2020-01-01T00:00:00.000Z";
-    // 刻意用非 00:00 的時間,且跟下面查詢的 `to=2026-06-01` 同一天——用來驗證 `to` 篩選涵蓋
-    // 「當天結束」而非被誤判成「當天 00:00」(否則這筆會被 lte 濾掉,見 service.ts 的
-    // `endOfDayUtc` 註解)。
     const recentDate = "2026-06-01T15:30:00.000Z";
 
     await app.request(`/api/v1/cat-care/cats/${cat.id}/bowel-movements`, {
@@ -323,7 +320,6 @@ describe("cat-care routes", () => {
     const records = (await listRes.json()) as Array<{ id: string }>;
     expect(records.some((r) => r.id === record.id)).toBe(false);
 
-    // 已刪除,再刪一次回 404
     const secondDeleteRes = await app.request(
       `/api/v1/cat-care/cats/${cat.id}/bowel-movements/${record.id}`,
       { method: "DELETE", headers: { authorization: `Bearer ${authorizedToken}` } },

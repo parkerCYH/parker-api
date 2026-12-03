@@ -12,7 +12,8 @@ import {
   loginAs,
   loginWithRole,
   loginPlayerWithCatCareAccess,
-  cleanupAdminTestData,
+  cleanupAdminAfterEach,
+  cleanupAdminAfterAll,
   trackRoleId,
   trackCatId,
 } from "./routes.e2e.helpers.js";
@@ -31,11 +32,11 @@ describe("admin routes gateway", () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
-    await cleanupAdminTestData({ includeShared: false });
+    await cleanupAdminAfterEach();
   });
 
   afterAll(async () => {
-    await cleanupAdminTestData({ includeShared: true });
+    await cleanupAdminAfterAll();
   });
 
   it("lets an Owner call the cat-care gateway route", async () => {
@@ -66,10 +67,6 @@ describe("admin routes gateway", () => {
   });
 
   it("forbids an approved User whose Role lacks admin.catCare.viewAll", async () => {
-    // Viewer 現在的規則裡有 admin.catCare.viewAll,production 的三個角色(Owner/SuperAdmin/Viewer)
-    // 都能看,所以這裡透過 rbac 建一個只在測試裡存在、沒有任何規則的臨時角色,證明 canUser
-    // 真的逐條查 rbac.role_rules、不是永遠放行。approve API 的 roleName enum 只接受
-    // Owner/SuperAdmin/Viewer,這裡直接呼叫 rbac 的 createRole 繞過,再用 repository 指派。
     const noRulesRole = await createRole(`NoRules-${randomUUID()}`);
     trackRoleId(noRulesRole.id);
 
@@ -185,12 +182,10 @@ describe("admin routes gateway", () => {
     });
     expect(archiveRes.status).toBe(200);
 
-    // Player app 排除已封存的貓咪
     const playerListRes = await app.request("/api/v1/cat-care/cats", { headers: playerAuthHeader });
     const playerCats = (await playerListRes.json()) as Array<{ id: string }>;
     expect(playerCats.some((c) => c.id === cat.id)).toBe(false);
 
-    // admin gateway 仍看得到,且帶 archivedAt
     const listRes = await app.request("/api/v1/admin/cat-care/cats", { headers: adminAuthHeader });
     const cats = (await listRes.json()) as Array<{ id: string; archivedAt?: string | null }>;
     const gatewayCat = cats.find((c) => c.id === cat.id);

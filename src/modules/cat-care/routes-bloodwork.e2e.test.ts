@@ -6,7 +6,8 @@ import {
   loginPlayer,
   CatResponse,
   newCatCarePlayer,
-  cleanupCatCareRoutesData,
+  cleanupCatCareRoutesAfterEach,
+  cleanupCatCareRoutesAfterAll,
 } from "./routes.e2e.helpers.js";
 
 describe("cat-care routes", () => {
@@ -18,11 +19,11 @@ describe("cat-care routes", () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
-    await cleanupCatCareRoutesData({ includeShared: false });
+    await cleanupCatCareRoutesAfterEach();
   });
 
   afterAll(async () => {
-    await cleanupCatCareRoutesData({ includeShared: true });
+    await cleanupCatCareRoutesAfterAll();
   });
 
   it("records and lists bloodwork reports for a cat, always confirmed, with date-range filtering (ticket #18)", async () => {
@@ -48,7 +49,6 @@ describe("cat-care routes", () => {
       body: JSON.stringify({ recordedAt: oldDate, glu: 90 }),
     });
 
-    // 兩張真實報告驗的項目數量不同(票 04):只填一部分欄位也要能成功建立。
     const recentRes = await app.request(`/api/v1/cat-care/cats/${cat.id}/bloodwork-records`, {
       method: "POST",
       headers: {

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { vi } from "vitest";
 import app from "../../app.js";
+import { extractState, stubGoogleFetch as stubGoogleFetchWith } from "../../shared/google-login-stub.e2e.helpers.js";
 import { verifyPlayerAccessToken } from "../auth/index.js";
 import { deletePlayerRowsById } from "../auth/testing.js";
 import { cleanupCatCareRows } from "../cat-care/testing.js";
@@ -37,8 +37,7 @@ export function trackRoleId(id: string) {
   createdRoleIds.add(id);
 }
 
-export async function cleanupAdminTestData(options: { includeShared: boolean }) {
-  const emails = [...createdEmails].filter((email) => options.includeShared || !SHARED_EMAILS.has(email));
+async function deleteTrackedData(emails: string[]) {
   const userIds: string[] = [];
   for (const email of emails) {
     for (const row of await findUserRowsByEmail(email)) userIds.push(row.id);
@@ -56,32 +55,21 @@ export async function cleanupAdminTestData(options: { includeShared: boolean }) 
   for (const roleId of roleIds) await deleteRole(roleId);
 }
 
+export async function cleanupAdminAfterEach() {
+  await deleteTrackedData([...createdEmails].filter((email) => !SHARED_EMAILS.has(email)));
+}
+
+export async function cleanupAdminAfterAll() {
+  await deleteTrackedData([...createdEmails]);
+}
+
 export function setCurrentProfile(profile: typeof OWNER_PROFILE) {
   currentProfile = profile;
   createdEmails.add(profile.email);
 }
 
 export function stubGoogleFetch() {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: string | URL | Request) => {
-      const url = typeof input === "string" ? input : input.toString();
-
-      if (url.startsWith("https://oauth2.googleapis.com/token")) {
-        return new Response(JSON.stringify({ access_token: "fake-google-access-token" }), { status: 200 });
-      }
-
-      if (url.startsWith("https://www.googleapis.com/oauth2/v3/userinfo")) {
-        return new Response(JSON.stringify(currentProfile), { status: 200 });
-      }
-
-      throw new Error(`unexpected fetch to ${url}`);
-    }),
-  );
-}
-
-export function extractState(location: string): string {
-  return new URL(location).searchParams.get("state") ?? "";
+  stubGoogleFetchWith(() => currentProfile);
 }
 
 export interface PendingResponse {
@@ -104,10 +92,6 @@ export function parseAdminCallbackRedirect(location: string) {
     userId: url.searchParams.get("userId"),
   };
 }
-
-// ADR-0008:callback 現在是 302 導回 Admin Dashboard(pending 帶 userId,approved 帶一次性
-// exchange code),不再直接回 JSON token。這支 helper 把「導轉 → (approved 才需要)拿 code
-// 換 token」包起來,回傳跟改版前一樣形狀的 Response,讓其餘既有測試不用大改。
 export async function loginAs(profile: typeof OWNER_PROFILE): Promise<Response> {
   currentProfile = profile;
   createdEmails.add(profile.email);
@@ -136,8 +120,6 @@ export async function loginAs(profile: typeof OWNER_PROFILE): Promise<Response> 
   const session = (await exchangeRes.json()) as { accessToken: string; refreshToken: string; user: unknown };
   return new Response(JSON.stringify({ status: "approved", ...session }), { status: 200 });
 }
-
-// 申請 → 用 Owner 核准指定的 roleName → 用同一個 profile 再登入一次拿 token
 export async function loginWithRole(profile: typeof OWNER_PROFILE, roleName: "Owner" | "SuperAdmin" | "Viewer") {
   const applicantLogin = (await (await loginAs(profile)).json()) as PendingResponse;
   const ownerLogin = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
@@ -153,10 +135,6 @@ export async function loginWithRole(profile: typeof OWNER_PROFILE, roleName: "Ow
 
   return (await (await loginAs(profile)).json()) as ApprovedResponse;
 }
-
-// ticket #20 的 gateway route 測試需要真的 cat-care 資料——透過 auth 的 Player 登入
-// (跟 admin 的 User 登入是完全不同的端點)+ catCare.access 授權 + cat-care 自己的 API 建資料,
-// 不直接碰 cat-care 的 repository,走真實流程。
 export const CAT_CARE_REFERER = "http://test.cat-care.local/login";
 
 export async function loginPlayerWithCatCareAccess() {
@@ -179,8 +157,6 @@ export async function loginPlayerWithCatCareAccess() {
       headers: { cookie },
     });
   }
-
-  // cat-care 登入即自動授權 catCare.access(ticket #28),第一次就會直接成功,不用先手動 grant。
   const attempt = await attemptPlayerLogin();
   const location = attempt.headers.get("location") ?? "";
   const accessToken = new URL(location).searchParams.get("accessToken") ?? "";

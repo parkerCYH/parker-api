@@ -7,7 +7,8 @@ import {
   loginPlayer,
   CatResponse,
   newCatCarePlayer,
-  cleanupCatCareRoutesData,
+  cleanupCatCareRoutesAfterEach,
+  cleanupCatCareRoutesAfterAll,
 } from "./routes.e2e.helpers.js";
 
 describe("cat-care routes", () => {
@@ -19,11 +20,11 @@ describe("cat-care routes", () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
-    await cleanupCatCareRoutesData({ includeShared: false });
+    await cleanupCatCareRoutesAfterEach();
   });
 
   afterAll(async () => {
-    await cleanupCatCareRoutesData({ includeShared: true });
+    await cleanupCatCareRoutesAfterAll();
   });
 
   describe("health advice (票 22)", () => {
@@ -32,8 +33,6 @@ describe("cat-care routes", () => {
       sharedKey: string | null;
     }
 
-    // 跟票 20 的 stubEveFetch 不同:票 22 是同步呼叫(票 14 定案),直接回傳結構化建議 JSON,
-    // 不是 202 + 之後另一支 callback。
     function stubEveHealthAdviceFetch(behavior: "accept" | "reject"): HealthAdviceCall[] {
       const calls: HealthAdviceCall[] = [];
       vi.stubGlobal(
@@ -110,7 +109,6 @@ describe("cat-care routes", () => {
 
       expect(calls).toHaveLength(1);
       expect(calls[0].sharedKey).toBe(env.PARKER_TO_EVE_KEY);
-      // 送給 eve 的是完整 34 欄位形狀(其餘欄位皆為 null),不是只挑有值的欄位。
       expect(calls[0].records).toHaveLength(1);
       expect(calls[0].records[0]).toMatchObject({ glu: 105.5, crea: null, wbc: null });
     });
