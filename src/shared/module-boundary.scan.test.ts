@@ -26,7 +26,7 @@ function moduleOf(file: string): string | null {
 }
 
 function isTestFile(file: string): boolean {
-  return file.endsWith(".test.ts");
+  return file.endsWith(".test.ts") || file.endsWith(".e2e.helpers.ts");
 }
 
 function isTestingEntry(file: string): boolean {
