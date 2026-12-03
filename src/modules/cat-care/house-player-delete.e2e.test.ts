@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { type SQL, eq, inArray, sql } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const failure = vi.hoisted(() => ({ failDeleteRows: false }));
@@ -16,20 +15,25 @@ vi.mock("../auth/index.js", async (importOriginal) => {
 });
 
 import app from "../../app.js";
-import { db } from "../../shared/db.js";
+import { deletePlayerRowsById, findPlayerRowsByEmail, insertProbePlayer, listGrantRowsOfPlayers, listPlayerIds, listRefreshTokenIdsOfPlayers } from "../auth/index.js";
+import { findUserRowsByEmail } from "../admin/index.js";
+import { findRoleByName, listRulesForRole } from "../rbac/index.js";
 import { createBloodworkJob, consumeBloodworkJob, pendingBloodworkJobCount } from "./bloodwork-jobs.js";
 import {
-  bloodworkRecords,
-  bowelMovements,
-  catPlayers,
-  cats,
-  conversations,
-  fluidInjections,
-  healthAdvice,
-  healthAdviceBloodworkRecords,
-  messages,
-  weightRecords,
-} from "./schema.js";
+  addCatMember,
+  addConfirmedBloodworkRow,
+  addHealthAdviceRow,
+  addOneCatRecord,
+  cleanupCatCareRows,
+  fillCatWithRecords,
+  findCatChipPlayer,
+  listBloodworkRowsOfCat,
+  listCatMembershipsOfPlayer,
+  listHealthAdviceRowsById,
+  setCatChipPlayer,
+  snapshotCatCareRows,
+  type CatRecordKind,
+} from "./index.js";
 
 const CAT_CARE_REFERER = "http://test.cat-care.local/login";
 const DELETE_PATH = "/api/v1/auth/house-player/delete";
@@ -49,45 +53,21 @@ const FIXED_PLAYER_EMAIL = "fixed-player@test.parker.local";
 const FIXED_USER_EMAIL = "fixed-user@test.parker.local";
 const FIXED_ROLE_NAME = "House Player Fixed User";
 
-async function rawRows(statement: SQL): Promise<Array<Record<string, unknown>>> {
-  return (await db.execute(statement)).rows as Array<Record<string, unknown>>;
-}
-
-function uuidList(ids: string[]): SQL {
-  return sql.join(
-    ids.map((id) => sql`${id}::uuid`),
-    sql`, `,
-  );
-}
-
-async function rawIds(table: SQL, column: SQL, ids: string[]): Promise<string[]> {
-  if (ids.length === 0) return [];
-  const rows = await rawRows(sql`select id from ${table} where ${column} in (${uuidList(ids)})`);
-  return rows.map((row) => String(row.id)).sort();
-}
-
-async function jsonRows(table: SQL, where: SQL): Promise<string[]> {
-  const rows = await rawRows(sql`select to_jsonb(t)::text as r from ${table} t where ${where} order by 1`);
-  return rows.map((row) => String(row.r));
-}
-
 async function fixedState(): Promise<string> {
-  const player = await jsonRows(sql`app_auth.players`, sql`t.email = ${FIXED_PLAYER_EMAIL}`);
-  const user = await jsonRows(sql`admin.users`, sql`t.email = ${FIXED_USER_EMAIL}`);
-  const role = await jsonRows(sql`rbac.roles`, sql`t.name = ${FIXED_ROLE_NAME}`);
-  expect([player.length, user.length, role.length]).toEqual([1, 1, 1]);
-  const playerId = String(JSON.parse(player[0]!).id);
-  const roleId = String(JSON.parse(role[0]!).id);
-  const grants = await jsonRows(sql`app_auth.player_grants`, sql`t.player_id = ${playerId}::uuid`);
-  const rules = await jsonRows(sql`rbac.role_rules`, sql`t.role_id = ${roleId}::uuid`);
-  const memberships = await jsonRows(sql`cat_care.cat_players`, sql`t.player_id = ${playerId}::uuid`);
+  const player = await findPlayerRowsByEmail(FIXED_PLAYER_EMAIL);
+  const user = await findUserRowsByEmail(FIXED_USER_EMAIL);
+  const role = await findRoleByName(FIXED_ROLE_NAME);
+  expect([player.length, user.length, role ? 1 : 0]).toEqual([1, 1, 1]);
+  const playerId = player[0]!.id;
+  const grants = await listGrantRowsOfPlayers([playerId]);
+  const rules = (await listRulesForRole(role!.id)).sort();
+  const memberships = await listCatMembershipsOfPlayer(playerId);
   expect(rules.length).toBeGreaterThan(0);
   return JSON.stringify([player, user, role, grants, rules, memberships]);
 }
 
 async function insertRawPlayer(googleSub: string, email: string): Promise<string> {
-  const id = randomUUID();
-  await db.execute(sql`insert into app_auth.players (id, google_sub, email, name) values (${id}::uuid, ${googleSub}, ${email}, 'Probe')`);
+  const id = await insertProbePlayer(googleSub, email);
   createdPlayerIds.push(id);
   return id;
 }
@@ -131,101 +111,37 @@ interface CatData {
 }
 
 async function fillCat(catId: string, playerId: string): Promise<CatData> {
-  const now = new Date();
-  await db.insert(bowelMovements).values({ catId, recordedBy: playerId, recordedAt: now });
-  await db.insert(weightRecords).values({ catId, measuredBy: playerId, measuredAt: now, weightGrams: 4000 });
-  await db
-    .insert(fluidInjections)
-    .values({ catId, injectedBy: playerId, injectedAt: now, site: "left_shoulder", volumeMl: 100, fluidType: "lrs" } as never);
-  const [record] = await db
-    .insert(bloodworkRecords)
-    .values({ catId, recordedBy: playerId, recordedAt: now, status: "confirmed", glu: 90 })
-    .returning();
-  const [advice] = await db
-    .insert(healthAdvice)
-    .values({ requestedBy: playerId, advice: { summary: "ok", findings: [], recommendedActions: [] } as never })
-    .returning();
-  await db.insert(healthAdviceBloodworkRecords).values({ healthAdviceId: advice!.id, bloodworkRecordId: record!.id });
-  const [conversation] = await db.insert(conversations).values({ catId, createdBy: playerId }).returning();
-  await db.insert(messages).values({ conversationId: conversation!.id, role: "user", content: "hello" });
-  return { catId, recordId: record!.id, adviceId: advice!.id, conversationId: conversation!.id };
+  return fillCatWithRecords(catId, playerId);
 }
 
 async function snapshot(playerIds: string[], catIds: string[]) {
-  const pick = async (rows: Promise<Array<{ id: string }>>) => (await rows).map((row) => row.id).sort();
-  const linkedAdvice = await db
-    .selectDistinct({ id: healthAdviceBloodworkRecords.healthAdviceId })
-    .from(healthAdviceBloodworkRecords)
-    .innerJoin(bloodworkRecords, eq(bloodworkRecords.id, healthAdviceBloodworkRecords.bloodworkRecordId))
-    .where(inArray(bloodworkRecords.catId, catIds));
-  const ownAdvice = await db.select({ id: healthAdvice.id }).from(healthAdvice).where(inArray(healthAdvice.requestedBy, playerIds));
-  const conversationRows = await db.select({ id: conversations.id }).from(conversations).where(inArray(conversations.catId, catIds));
   return {
-    players: await rawIds(sql`app_auth.players`, sql`id`, playerIds),
-    refresh: await rawIds(sql`app_auth.refresh_tokens`, sql`player_id`, playerIds),
-    grants: await rawIds(sql`app_auth.player_grants`, sql`player_id`, playerIds),
-    cats: (await db.select({ id: cats.id, chip: cats.chipPlayerId }).from(cats).where(inArray(cats.id, catIds)))
-      .map((row) => `${row.id}:${row.chip}`)
-      .sort(),
-    members: (await db.select().from(catPlayers).where(inArray(catPlayers.catId, catIds))).map((row) => `${row.catId}:${row.playerId}`).sort(),
-    bowel: await pick(db.select({ id: bowelMovements.id }).from(bowelMovements).where(inArray(bowelMovements.catId, catIds))),
-    weight: await pick(db.select({ id: weightRecords.id }).from(weightRecords).where(inArray(weightRecords.catId, catIds))),
-    fluid: await pick(db.select({ id: fluidInjections.id }).from(fluidInjections).where(inArray(fluidInjections.catId, catIds))),
-    blood: await pick(db.select({ id: bloodworkRecords.id }).from(bloodworkRecords).where(inArray(bloodworkRecords.catId, catIds))),
-    advice: [...new Set([...linkedAdvice, ...ownAdvice].map((row) => row.id))].sort(),
-    conversations: conversationRows.map((row) => row.id).sort(),
-    messages: await pick(
-      db
-        .select({ id: messages.id })
-        .from(messages)
-        .where(inArray(messages.conversationId, conversationRows.length > 0 ? conversationRows.map((row) => row.id) : [randomUUID()])),
-    ),
+    players: await listPlayerIds(playerIds),
+    refresh: await listRefreshTokenIdsOfPlayers(playerIds),
+    grants: (await listGrantRowsOfPlayers(playerIds)).map((row) => row.id).sort(),
+    ...(await snapshotCatCareRows(playerIds, catIds)),
   };
 }
 
-type DataKind = "bowel" | "weight" | "fluid" | "conversation" | "blood" | "chip";
+type DataKind = CatRecordKind;
 
 async function addOne(kind: DataKind, catId: string, playerId: string) {
-  const now = new Date();
-  if (kind === "bowel") await db.insert(bowelMovements).values({ catId, recordedBy: playerId, recordedAt: now });
-  if (kind === "weight") await db.insert(weightRecords).values({ catId, measuredBy: playerId, measuredAt: now, weightGrams: 4000 });
-  if (kind === "fluid") {
-    await db
-      .insert(fluidInjections)
-      .values({ catId, injectedBy: playerId, injectedAt: now, site: "left_shoulder", volumeMl: 100, fluidType: "lrs" } as never);
-  }
-  if (kind === "conversation") await db.insert(conversations).values({ catId, createdBy: playerId });
-  if (kind === "blood") {
-    await db.insert(bloodworkRecords).values({ catId, recordedBy: playerId, recordedAt: now, status: "confirmed", glu: 90 });
-  }
-  if (kind === "chip") await db.update(cats).set({ chipPlayerId: playerId }).where(eq(cats.id, catId));
+  await addOneCatRecord(kind, catId, playerId);
 }
 
 async function addAdvice(requestedBy: string, bloodworkRecordId?: string) {
-  const [advice] = await db
-    .insert(healthAdvice)
-    .values({ requestedBy, advice: { summary: "ok", findings: [], recommendedActions: [] } as never })
-    .returning();
-  if (bloodworkRecordId) await db.insert(healthAdviceBloodworkRecords).values({ healthAdviceId: advice!.id, bloodworkRecordId });
-  return advice!.id;
+  return addHealthAdviceRow(requestedBy, bloodworkRecordId);
 }
 
 async function addBlood(catId: string, recordedBy: string) {
-  const [record] = await db
-    .insert(bloodworkRecords)
-    .values({ catId, recordedBy, recordedAt: new Date(), status: "confirmed", glu: 90 })
-    .returning();
-  return record!.id;
+  return addConfirmedBloodworkRow(catId, recordedBy);
 }
 
 afterEach(async () => {
   failure.failDeleteRows = false;
   vi.restoreAllMocks();
-  if (createdCatIds.length > 0) await db.delete(cats).where(inArray(cats.id, createdCatIds));
-  if (createdPlayerIds.length > 0) {
-    await db.delete(healthAdvice).where(inArray(healthAdvice.requestedBy, createdPlayerIds));
-    await db.execute(sql`delete from app_auth.players where id in (${uuidList(createdPlayerIds)})`);
-  }
+  await cleanupCatCareRows({ catIds: createdCatIds, playerIds: createdPlayerIds });
+  await deletePlayerRowsById(createdPlayerIds);
   createdCatIds.length = 0;
   createdPlayerIds.length = 0;
 });
@@ -251,7 +167,7 @@ describe("House Player delete: gate", () => {
     const victim = await createHousePlayer();
     const res = await json(DELETE_PATH, { playerIds: [victim.playerId] }, undefined, target);
     expect(res.status).toBe(404);
-    expect(await rawIds(sql`app_auth.players`, sql`id`, [victim.playerId])).toEqual([victim.playerId]);
+    expect(await listPlayerIds([victim.playerId])).toEqual([victim.playerId]);
   });
 
   it("deletes when the switch is on in a non-production environment", async () => {
@@ -260,7 +176,7 @@ describe("House Player delete: gate", () => {
     const res = await json(DELETE_PATH, { playerIds: [victim.playerId] }, undefined, target);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ deleted: 1 });
-    expect(await rawIds(sql`app_auth.players`, sql`id`, [victim.playerId])).toEqual([]);
+    expect(await listPlayerIds([victim.playerId])).toEqual([]);
   });
 });
 
@@ -269,7 +185,7 @@ describe("House Player delete: data removal", () => {
     const player = await createHousePlayer();
     const catId = await createCat(player);
     await fillCat(catId, player.playerId);
-    await db.update(cats).set({ chipPlayerId: player.playerId }).where(eq(cats.id, catId));
+    await setCatChipPlayer(catId, player.playerId);
     const before = await snapshot([player.playerId], [catId]);
     expect(before.refresh.length).toBeGreaterThan(0);
     expect(before.grants.length).toBeGreaterThan(0);
@@ -279,8 +195,7 @@ describe("House Player delete: data removal", () => {
     expect(before.blood).toHaveLength(1);
     expect(before.advice).toHaveLength(1);
     expect(before.messages).toHaveLength(1);
-    const [cat] = await db.select().from(cats).where(eq(cats.id, catId));
-    expect(cat?.chipPlayerId).toBe(player.playerId);
+    expect(await findCatChipPlayer(catId)).toBe(player.playerId);
 
     const res = await json(DELETE_PATH, { playerIds: [player.playerId] });
     expect(res.status).toBe(200);
@@ -294,7 +209,7 @@ describe("House Player delete: data removal", () => {
     const first = await createHousePlayer();
     const second = await createHousePlayer();
     const catId = await createCat(first);
-    await db.insert(catPlayers).values({ catId, playerId: second.playerId });
+    await addCatMember(catId, second.playerId);
     await fillCat(catId, second.playerId);
     const ids = [first.playerId, second.playerId];
     const before = await snapshot(ids, [catId]);
@@ -382,7 +297,7 @@ describe("House Player delete: advice on a cat the Player left", () => {
     const leaver = await createHousePlayer();
     const stayer = await createHousePlayer();
     const catId = await createCat(stayer);
-    await db.insert(catPlayers).values({ catId, playerId: leaver.playerId });
+    await addCatMember(catId, leaver.playerId);
     const recordId = await addBlood(catId, stayer.playerId);
     const adviceId = await addAdvice(leaver.playerId, recordId);
     const left = await app.request(`/api/v1/cat-care/cats/${catId}/players/me`, {
@@ -423,7 +338,7 @@ describe("House Player delete: advice on a cat the Player left", () => {
 
     const res = await json(DELETE_PATH, { playerIds: [player.playerId] });
     expect(res.status).toBe(200);
-    expect(await db.select().from(healthAdvice).where(eq(healthAdvice.id, adviceId))).toEqual([]);
+    expect(await listHealthAdviceRowsById(adviceId)).toEqual([]);
   });
 });
 
@@ -503,7 +418,7 @@ describe("House Player delete: pending recognition job", () => {
       body: JSON.stringify({ status: "success", data: { glu: 90 } }),
     });
     expect(late.status).toBe(404);
-    expect(await db.select().from(bloodworkRecords).where(eq(bloodworkRecords.catId, catId))).toEqual([]);
+    expect(await listBloodworkRowsOfCat(catId)).toEqual([]);
     for (const value of Object.values(await snapshot([player.playerId], [catId]))) expect(value).toEqual([]);
 
     const healthy = await app.request("/api/v1/cat-care/cats", { headers: { authorization: `Bearer ${other.token}` } });
