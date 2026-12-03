@@ -1,6 +1,6 @@
 import { createEnv } from "@t3-oss/env-core";
 import { z } from "zod";
-import type { AppDomainConfig } from "../modules/auth/app-domains.js";
+import type { AppDomainConfig } from "../modules/auth/index.js";
 
 // 型別安全的環境變數集中存取點(票 01 定案):process.env.X 散落在十個檔案裡各自 `?? ""` 兜底,
 // 缺漏的變數不會在啟動時被發現,而是拖到對應 route 被打到才噴出一句看不懂的業務錯誤(見

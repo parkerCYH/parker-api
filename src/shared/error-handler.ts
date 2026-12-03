@@ -1,5 +1,5 @@
 import type { ErrorHandler } from "hono";
-import { EveDoubleConfigError } from "../modules/eve/double.js";
+import { EveDoubleConfigError } from "../modules/eve/index.js";
 
 /**
  * README「錯誤訊息隔離」:任何非預期錯誤只寫進 log,回應一律是模糊安全的 JSON,

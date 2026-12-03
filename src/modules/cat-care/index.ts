@@ -12,3 +12,6 @@ export {
   listFluidInjections,
   listWeightRecords,
 } from "./service.js";
+export type { BloodworkValues, HealthAdviceContent } from "./schema.js";
+export { createBloodworkJob, consumeBloodworkJob, pendingBloodworkJobCount } from "./bloodwork-jobs.js";
+export { countCatCareActivity } from "./repository.js";

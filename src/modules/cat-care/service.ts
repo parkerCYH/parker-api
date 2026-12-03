@@ -1,6 +1,5 @@
 import { canPlayer, getPlayerByEmail, getPlayerProfile, listPlayersWithAccess } from "../auth/index.js";
-import { assertEveDoubleRecognitionReady, isEveDoubleEnabled } from "../eve/double.js";
-import { requestBloodworkRecognition, requestChatReply, requestHealthAdvice } from "../eve/index.js";
+import { assertEveDoubleRecognitionReady, isEveDoubleEnabled, requestBloodworkRecognition, requestChatReply, requestHealthAdvice } from "../eve/index.js";
 import type { ChatCatCareData } from "../eve/index.js";
 import type { DbTransaction } from "../../shared/db.js";
 import { env } from "../../shared/env.js";

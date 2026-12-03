@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lte, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, lte, notInArray, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { db, type DbTransaction } from "../../shared/db.js";
 import { HouseDeleteRejected } from "../../shared/house-delete-rejected.js";
@@ -574,4 +574,17 @@ export async function deleteCatCareDataForPlayersInTx(tx: DbTransaction, playerI
 
   if (catIds.length > 0) await tx.delete(cats).where(inArray(cats.id, catIds));
   return catIds;
+}
+
+export async function countCatCareActivity(catId: string, playerId: string) {
+  const [records] = await db.select({ value: count() }).from(bloodworkRecords).where(eq(bloodworkRecords.catId, catId));
+  const [advice] = await db.select({ value: count() }).from(healthAdvice).where(eq(healthAdvice.requestedBy, playerId));
+  const own = await db.select({ id: conversations.id }).from(conversations).where(eq(conversations.catId, catId));
+  const [msgs] = own.length
+    ? await db
+        .select({ value: count() })
+        .from(messages)
+        .where(inArray(messages.conversationId, own.map((c) => c.id)))
+    : [{ value: 0 }];
+  return { records: records?.value ?? 0, advice: advice?.value ?? 0, messages: msgs?.value ?? 0 };
 }

@@ -1,5 +1,5 @@
 import { env } from "../../shared/env.js";
-import type { BloodworkValues, HealthAdviceContent } from "../cat-care/schema.js";
+import type { BloodworkValues, HealthAdviceContent } from "../cat-care/index.js";
 
 export { isEveDoubleEnabled } from "../../shared/house-player-gate.js";
 

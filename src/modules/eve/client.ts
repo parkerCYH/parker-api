@@ -5,7 +5,7 @@ import {
   isEveDoubleEnabled,
   scheduleRecognitionCallback,
 } from "./double.js";
-import type { BloodworkValues, HealthAdviceContent } from "../cat-care/schema.js";
+import type { BloodworkValues, HealthAdviceContent } from "../cat-care/index.js";
 
 // eve 真的斷線/連不上時(DNS 失敗、連線被拒、逾時),fetch 本身會 throw 而不是回傳非 2xx
 // 的 Response——這種情況下每個呼叫端都要能跟「eve 回了非 2xx」一樣被歸類成「打不到 eve」,

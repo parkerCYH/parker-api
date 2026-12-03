@@ -1,4 +1,3 @@
-import { count, eq, inArray } from "drizzle-orm";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -14,10 +13,8 @@ vi.mock("../../shared/env.js", async (importOriginal) => {
 });
 
 import app from "../../app.js";
-import { db } from "../../shared/db.js";
 import { evaluateEveDoubleGate } from "../../shared/house-player-gate.js";
-import { pendingBloodworkJobCount } from "../cat-care/bloodwork-jobs.js";
-import { bloodworkRecords, conversations, healthAdvice, messages } from "../cat-care/schema.js";
+import { countCatCareActivity, pendingBloodworkJobCount } from "../cat-care/index.js";
 import { pingEve } from "./client.js";
 import { DOUBLE_BLOODWORK_VALUES, DOUBLE_CHAT_CHUNKS, DOUBLE_HEALTH_ADVICE } from "./double.js";
 
@@ -159,21 +156,7 @@ function sendCallback(jobId: string, key: string | null = FAKE_CALLBACK_KEY) {
 }
 
 async function ownCounts(catId: string, playerId: string) {
-  const [records] = await db.select({ value: count() }).from(bloodworkRecords).where(eq(bloodworkRecords.catId, catId));
-  const [advice] = await db.select({ value: count() }).from(healthAdvice).where(eq(healthAdvice.requestedBy, playerId));
-  const own = await db.select({ id: conversations.id }).from(conversations).where(eq(conversations.catId, catId));
-  const [msgs] = own.length
-    ? await db
-        .select({ value: count() })
-        .from(messages)
-        .where(inArray(messages.conversationId, own.map((c) => c.id)))
-    : [{ value: 0 }];
-  return {
-    records: records?.value ?? 0,
-    advice: advice?.value ?? 0,
-    messages: msgs?.value ?? 0,
-    jobs: pendingBloodworkJobCount(),
-  };
+  return { ...(await countCatCareActivity(catId, playerId)), jobs: pendingBloodworkJobCount() };
 }
 
 function eveCalls() {

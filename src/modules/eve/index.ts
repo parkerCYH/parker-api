@@ -9,3 +9,4 @@ export type {
 } from "./client.js";
 export { eveRoutes } from "./routes.js";
 export { verifyEveCallback } from "./callback-auth.js";
+export { EveDoubleConfigError, assertEveDoubleRecognitionReady, isEveDoubleEnabled } from "./double.js";
