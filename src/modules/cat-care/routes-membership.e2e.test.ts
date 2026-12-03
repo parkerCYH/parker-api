@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
 import {
   CAT_CARE_REFERER,
@@ -7,6 +7,7 @@ import {
   loginPlayer,
   CatResponse,
   newCatCarePlayer,
+  cleanupCatCareRoutesData,
 } from "./routes.e2e.helpers.js";
 
 describe("cat-care routes", () => {
@@ -16,8 +17,13 @@ describe("cat-care routes", () => {
     authorizedToken = owner.accessToken;
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.unstubAllGlobals();
+    await cleanupCatCareRoutesData({ includeShared: false });
+  });
+
+  afterAll(async () => {
+    await cleanupCatCareRoutesData({ includeShared: true });
   });
 
   it("lets a member invite an existing Player by email, who then gains access (ticket #24)", async () => {

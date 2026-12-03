@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
 import { env } from "../../shared/env.js";
 import {
@@ -7,6 +7,7 @@ import {
   loginPlayer,
   CatResponse,
   newCatCarePlayer,
+  cleanupCatCareRoutesData,
 } from "./routes.e2e.helpers.js";
 
 describe("cat-care routes", () => {
@@ -16,8 +17,13 @@ describe("cat-care routes", () => {
     authorizedToken = owner.accessToken;
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.unstubAllGlobals();
+    await cleanupCatCareRoutesData({ includeShared: false });
+  });
+
+  afterAll(async () => {
+    await cleanupCatCareRoutesData({ includeShared: true });
   });
 
   describe("health advice (票 22)", () => {

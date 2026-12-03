@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
 import { listAllCats } from "./index.js";
 import {
@@ -9,6 +9,7 @@ import {
   CatResponse,
   UNAUTHORIZED_PROFILE,
   OTHER_APP_REFERER,
+  cleanupCatCareRoutesData,
 } from "./routes.e2e.helpers.js";
 
 describe("cat-care routes", () => {
@@ -23,8 +24,13 @@ describe("cat-care routes", () => {
     unauthorizedToken = noAccess.accessToken;
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.unstubAllGlobals();
+    await cleanupCatCareRoutesData({ includeShared: false });
+  });
+
+  afterAll(async () => {
+    await cleanupCatCareRoutesData({ includeShared: true });
   });
 
   it("rejects requests without an access token", async () => {

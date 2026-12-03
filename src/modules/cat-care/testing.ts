@@ -93,7 +93,15 @@ export async function listBloodworkRowsOfCat(catId: string) {
 
 export async function cleanupCatCareRows(input: { catIds: string[]; playerIds: string[] }) {
   if (input.catIds.length > 0) await db.delete(cats).where(inArray(cats.id, input.catIds));
+  if (input.playerIds.length > 0) await db.update(cats).set({ chipPlayerId: null }).where(inArray(cats.chipPlayerId, input.playerIds));
   if (input.playerIds.length > 0) await db.delete(healthAdvice).where(inArray(healthAdvice.requestedBy, input.playerIds));
+}
+
+export async function findCatIdsOfPlayers(playerIds: string[]) {
+  if (playerIds.length === 0) return [];
+  const memberRows = await db.select({ catId: catPlayers.catId }).from(catPlayers).where(inArray(catPlayers.playerId, playerIds));
+  const chipRows = await db.select({ id: cats.id }).from(cats).where(inArray(cats.chipPlayerId, playerIds));
+  return [...new Set([...memberRows.map((row) => row.catId), ...chipRows.map((row) => row.id)])];
 }
 
 export async function snapshotCatCareRows(playerIds: string[], catIds: string[]) {

@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { vi } from "vitest";
 import app from "../../app.js";
-import { grantAccess } from "../auth/index.js";
+import { grantAccess, verifyPlayerAccessToken } from "../auth/index.js";
+import { deletePlayerRowsById } from "../auth/testing.js";
+import { cleanupCatCareRows, findCatIdsOfPlayers } from "./testing.js";
 
 export const CAT_CARE_REFERER = "http://test.cat-care.local/login";
 // 另一個跟 catCare 無關的 app,用來證明「登入成功、拿到有效 token」不等於「對 catCare 有權限」
@@ -22,6 +24,33 @@ export const UNAUTHORIZED_PROFILE = {
 };
 
 let currentProfile = AUTHORIZED_PROFILE;
+
+const SHARED_PROFILES = new Set<string>([AUTHORIZED_PROFILE.email, UNAUTHORIZED_PROFILE.email]);
+const sharedPlayerIds = new Set<string>();
+const extraPlayerIds = new Set<string>();
+
+async function trackPlayer(accessToken: string, shared: boolean) {
+  if (!accessToken) return;
+  const { playerId } = await verifyPlayerAccessToken(accessToken);
+  (shared ? sharedPlayerIds : extraPlayerIds).add(playerId);
+}
+
+const pendingCatIds = new Set<string>();
+
+export async function cleanupCatCareRoutesData(options: { includeShared: boolean }) {
+  const playerIds = [...extraPlayerIds, ...(options.includeShared ? sharedPlayerIds : [])];
+  extraPlayerIds.clear();
+  if (options.includeShared) sharedPlayerIds.clear();
+  for (const catId of await findCatIdsOfPlayers(playerIds)) pendingCatIds.add(catId);
+  if (options.includeShared) {
+    const catIds = [...pendingCatIds];
+    pendingCatIds.clear();
+    await cleanupCatCareRows({ catIds, playerIds });
+  } else {
+    await cleanupCatCareRows({ catIds: [], playerIds });
+  }
+  await deletePlayerRowsById(playerIds);
+}
 
 export function setCurrentProfile(profile: typeof AUTHORIZED_PROFILE) {
   currentProfile = profile;
@@ -79,7 +108,9 @@ export async function loginPlayer(profile: typeof AUTHORIZED_PROFILE, referer: s
   if (first.status !== 403) {
     const location = first.headers.get("location") ?? "";
     const params = new URL(location).searchParams;
-    return { accessToken: params.get("accessToken") ?? "", playerId: "" };
+    const accessToken = params.get("accessToken") ?? "";
+    await trackPlayer(accessToken, SHARED_PROFILES.has(profile.email));
+    return { accessToken, playerId: "" };
   }
 
   const { playerId } = (await first.json()) as ForbiddenLoginResponse;
@@ -88,8 +119,10 @@ export async function loginPlayer(profile: typeof AUTHORIZED_PROFILE, referer: s
   const res = await attemptLogin(referer);
   const location = res.headers.get("location") ?? "";
   const params = new URL(location).searchParams;
+  const accessToken = params.get("accessToken") ?? "";
+  await trackPlayer(accessToken, SHARED_PROFILES.has(profile.email));
 
-  return { accessToken: params.get("accessToken") ?? "", playerId };
+  return { accessToken, playerId };
 }
 
 export interface CatResponse {
