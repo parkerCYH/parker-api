@@ -15,8 +15,15 @@ vi.mock("../auth/index.js", async (importOriginal) => {
 });
 
 import app from "../../app.js";
-import { deletePlayerRowsById, findPlayerRowsByEmail, insertProbePlayer, listGrantRowsOfPlayers, listPlayerIds, listRefreshTokenIdsOfPlayers } from "../auth/index.js";
-import { findUserRowsByEmail } from "../admin/index.js";
+import {
+  deletePlayerRowsById,
+  findPlayerRowsByEmail,
+  insertProbePlayer,
+  listGrantRowsOfPlayers,
+  listPlayerIds,
+  listRefreshTokenIdsOfPlayers,
+} from "../auth/testing.js";
+import { findUserRowsByEmail } from "../admin/testing.js";
 import { findRoleByName, listRulesForRole } from "../rbac/index.js";
 import { createBloodworkJob, consumeBloodworkJob, pendingBloodworkJobCount } from "./bloodwork-jobs.js";
 import {
@@ -33,7 +40,7 @@ import {
   setCatChipPlayer,
   snapshotCatCareRows,
   type CatRecordKind,
-} from "./index.js";
+} from "./testing.js";
 
 const CAT_CARE_REFERER = "http://test.cat-care.local/login";
 const DELETE_PATH = "/api/v1/auth/house-player/delete";

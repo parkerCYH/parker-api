@@ -8,10 +8,10 @@
   },
   "scripts": {
     "dev": "tsx watch --env-file=.env src/index.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.build.json",
     "start": "node dist/index.js",
     "test": "vitest run",
-    "verify": "pnpm build && vitest run src/shared/startup-guard.test.ts src/modules/rbac/known-rules.scan.test.ts src/shared/local-database-guard.test.ts src/shared/module-boundary.scan.test.ts",
+    "verify": "pnpm build && tsc --noEmit -p tsconfig.json && vitest run src/shared/startup-guard.test.ts src/modules/rbac/known-rules.scan.test.ts src/shared/local-database-guard.test.ts src/shared/module-boundary.scan.test.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx --env-file=.env scripts/seed-house-player.ts",

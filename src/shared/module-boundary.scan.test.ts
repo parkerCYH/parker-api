@@ -25,23 +25,40 @@ function moduleOf(file: string): string | null {
   return first === "modules" && name ? name : null;
 }
 
+function isTestFile(file: string): boolean {
+  return file.endsWith(".test.ts");
+}
+
+function isTestingEntry(file: string): boolean {
+  return file.endsWith(`${sep}testing.ts`) && moduleOf(file) !== null && dirname(file) === join(MODULES_DIR, moduleOf(file)!);
+}
+
 export function findBoundaryViolations(files: string[]): string[] {
   const violations: string[] = [];
 
   for (const file of files) {
     const content = readFileSync(file, "utf8");
     const ownModule = moduleOf(file);
+    const fromTest = isTestFile(file);
 
     for (const pattern of SPECIFIER_PATTERNS) {
       for (const match of content.matchAll(pattern)) {
         const specifier = match[1] ?? "";
         if (!specifier.startsWith(".")) continue;
         const target = resolve(dirname(file), specifier);
-        const targetModule = moduleOf(target.replace(/\.js$/, ".ts"));
+        const targetFile = target.replace(/\.js$/, ".ts");
+        const targetModule = moduleOf(targetFile);
+        const line = content.slice(0, match.index).split("\n").length;
+        const where = `${relative(SRC_DIR, file)}:${line}`;
+
+        if (targetModule && isTestingEntry(targetFile) && !fromTest) {
+          violations.push(`${where} 非測試檔不能引用 ${specifier}(testing.ts 只給測試檔用)`);
+          continue;
+        }
         if (!targetModule || targetModule === ownModule) continue;
         if (target === join(MODULES_DIR, targetModule, "index.js")) continue;
-        const line = content.slice(0, match.index).split("\n").length;
-        violations.push(`${relative(SRC_DIR, file)}:${line} 引用 ${specifier}(只能引用 ${targetModule}/index.js)`);
+        if (target === join(MODULES_DIR, targetModule, "testing.js") && (fromTest || isTestingEntry(file))) continue;
+        violations.push(`${where} 引用 ${specifier}(只能引用 ${targetModule}/index.js)`);
       }
     }
   }

@@ -4,7 +4,7 @@ import app from "../../app.js";
 import { evaluateHousePlayerGate } from "../../shared/house-player-gate.js";
 import { seedFixedHousePlayer } from "../../shared/seed-fixed-house-player.js";
 import { createPlayer } from "./repository.js";
-import { findPlayerRowById, findPlayerRowsByEmail } from "./index.js";
+import { findPlayerRowById, findPlayerRowsByEmail } from "./testing.js";
 
 const CAT_CARE_REFERER = "http://test.cat-care.local/login";
 const OTHER_APP_REFERER = "http://test.other-app.local/login";

@@ -14,7 +14,7 @@ import {
   listRefreshTokenRowsOfUser,
   markUserRejectedWithoutRole,
   spyOnHouseUserTransaction,
-} from "./index.js";
+} from "./testing.js";
 import { rejectUser, updateUserRole } from "./repository.js";
 
 const ALL_RULES = KNOWN_RULES.map((entry) => entry.rule);

@@ -7,7 +7,7 @@ import { isTestRunActive } from "./test-run-lock.js";
 export async function resetDatabase(connectionString: string | undefined, migrationsFolder: string) {
   assertLocalParkerApiDatabase(connectionString);
   if (isTestRunActive()) {
-    throw new Error("Refusing to reset: a vitest or e2e run is in progress");
+    throw new Error("Refusing to reset: a test run is in progress");
   }
 
   const client = new Client({ connectionString });

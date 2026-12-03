@@ -15,7 +15,7 @@ vi.mock("../rbac/index.js", async (importOriginal) => {
 });
 
 import app from "../../app.js";
-import { findPlayerRowsByEmail } from "../auth/index.js";
+import { findPlayerRowsByEmail } from "../auth/testing.js";
 import { createRole, deleteRole, findRoleByName, listRoles, listRulesForRole } from "../rbac/index.js";
 import {
   approveUserRow,
@@ -28,7 +28,7 @@ import {
   listWhitelistEmailsIn,
   setUserRoleRow,
   snapshotUserRows,
-} from "./index.js";
+} from "./testing.js";
 
 const DELETE_PATH = "/api/v1/admin/house-player/delete";
 

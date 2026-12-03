@@ -17,12 +17,3 @@ export type { GoogleProfile } from "./google-oauth.js";
 // 驗證簽章跟 exp,不查資料庫」):in-process 呼叫,不是新的 HTTP 往返,一樣不查資料庫。
 export { verifyAccessToken as verifyPlayerAccessToken } from "./jwt.js";
 export type { AppDomainConfig } from "./app-domains.js";
-export {
-  deletePlayerRowsById,
-  findPlayerRowById,
-  findPlayerRowsByEmail,
-  insertProbePlayer,
-  listGrantRowsOfPlayers,
-  listPlayerIds,
-  listRefreshTokenIdsOfPlayers,
-} from "./test-support.js";

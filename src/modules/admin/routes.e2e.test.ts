@@ -4,7 +4,7 @@ import app from "../../app.js";
 import { env } from "../../shared/env.js";
 import { verifyPlayerAccessToken } from "../auth/index.js";
 import { createRole } from "../rbac/index.js";
-import { expireLoginExchangeCode } from "./index.js";
+import { expireLoginExchangeCode } from "./testing.js";
 import { updateUserRole } from "./repository.js";
 import { canUser } from "./service.js";
 
