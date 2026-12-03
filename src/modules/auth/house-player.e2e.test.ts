@@ -1,12 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
-import { db } from "../../shared/db.js";
 import { evaluateHousePlayerGate } from "../../shared/house-player-gate.js";
 import { seedFixedHousePlayer } from "../../shared/seed-fixed-house-player.js";
-import { eq } from "drizzle-orm";
 import { createPlayer } from "./repository.js";
-import { players } from "./schema.js";
+import { findPlayerRowById, findPlayerRowsByEmail } from "./index.js";
 
 const CAT_CARE_REFERER = "http://test.cat-care.local/login";
 const OTHER_APP_REFERER = "http://test.other-app.local/login";
@@ -151,7 +149,7 @@ describe("password storage and responses", () => {
     expect(loginText).not.toContain("scrypt$");
     expect(loginText).not.toContain(player.password);
 
-    const [row] = await db.select().from(players).where(eq(players.id, player.playerId));
+    const row = (await findPlayerRowById(player.playerId))!;
     expect(row.passwordHash).toMatch(/^scrypt\$/);
     expect(row.passwordHash).not.toContain(player.password);
 
@@ -166,7 +164,7 @@ describe("password storage and responses", () => {
   it("gives the plaintext password only in the create response", async () => {
     const player = await createHousePlayer();
     expect(player.password.length).toBeGreaterThanOrEqual(16);
-    const row = (await db.select().from(players).where(eq(players.id, player.playerId)))[0];
+    const row = await findPlayerRowById(player.playerId);
     expect(JSON.stringify(row)).not.toContain(player.password);
   });
 });
@@ -237,7 +235,7 @@ describe("fixed House Player seed", () => {
     const second = await seedFixedHousePlayer(url, "fake-seed-password-two", targets);
     expect(second).toBe(first);
 
-    const rows = await db.select().from(players).where(eq(players.email, email));
+    const rows = await findPlayerRowsByEmail(email);
     expect(rows).toHaveLength(1);
 
     const session = await login(email, "fake-seed-password-two");

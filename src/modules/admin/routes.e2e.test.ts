@@ -1,13 +1,11 @@
-import { createHash, randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
-import { db } from "../../shared/db.js";
 import { env } from "../../shared/env.js";
 import { verifyPlayerAccessToken } from "../auth/index.js";
 import { createRole } from "../rbac/index.js";
+import { expireLoginExchangeCode } from "./index.js";
 import { updateUserRole } from "./repository.js";
-import { loginExchangeCodes } from "./schema.js";
 import { canUser } from "./service.js";
 
 // src/shared/env.ts 的 env 是 createEnv() 在模組載入當下解析出的凍結物件,事後改
@@ -1020,10 +1018,7 @@ describe("admin routes", () => {
     );
     const { code } = parseAdminCallbackRedirect(callbackRes.headers.get("location") ?? "");
 
-    await db
-      .update(loginExchangeCodes)
-      .set({ expiresAt: new Date(Date.now() - 1000) })
-      .where(eq(loginExchangeCodes.codeHash, createHash("sha256").update(code ?? "").digest("hex")));
+    await expireLoginExchangeCode(code ?? "");
 
     const exchangeRes = await app.request("/api/v1/admin/login/exchange", {
       method: "POST",
