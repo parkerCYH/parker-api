@@ -30,7 +30,8 @@ function isTestFile(file: string): boolean {
 }
 
 function isTestingEntry(file: string): boolean {
-  return file.endsWith(`${sep}testing.ts`) && moduleOf(file) !== null && dirname(file) === join(MODULES_DIR, moduleOf(file)!);
+  const module = moduleOf(file);
+  return module !== null && file === join(MODULES_DIR, module, "testing.ts");
 }
 
 export function findBoundaryViolations(files: string[]): string[] {
@@ -39,7 +40,7 @@ export function findBoundaryViolations(files: string[]): string[] {
   for (const file of files) {
     const content = readFileSync(file, "utf8");
     const ownModule = moduleOf(file);
-    const fromTest = isTestFile(file);
+    const mayUseTesting = isTestFile(file) || isTestingEntry(file);
 
     for (const pattern of SPECIFIER_PATTERNS) {
       for (const match of content.matchAll(pattern)) {
@@ -51,13 +52,13 @@ export function findBoundaryViolations(files: string[]): string[] {
         const line = content.slice(0, match.index).split("\n").length;
         const where = `${relative(SRC_DIR, file)}:${line}`;
 
-        if (targetModule && isTestingEntry(targetFile) && !fromTest) {
+        if (targetModule && isTestingEntry(targetFile) && !mayUseTesting) {
           violations.push(`${where} 非測試檔不能引用 ${specifier}(testing.ts 只給測試檔用)`);
           continue;
         }
         if (!targetModule || targetModule === ownModule) continue;
         if (target === join(MODULES_DIR, targetModule, "index.js")) continue;
-        if (target === join(MODULES_DIR, targetModule, "testing.js") && (fromTest || isTestingEntry(file))) continue;
+        if (target === join(MODULES_DIR, targetModule, "testing.js") && mayUseTesting) continue;
         violations.push(`${where} 引用 ${specifier}(只能引用 ${targetModule}/index.js)`);
       }
     }
