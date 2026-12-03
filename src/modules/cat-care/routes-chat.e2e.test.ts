@@ -10,6 +10,7 @@ import {
   cleanupCatCareRoutesAfterEach,
   cleanupCatCareRoutesAfterAll,
 } from "./routes.e2e.helpers.js";
+import { cleanupCatCareRows } from "./testing.js";
 
 describe("cat-care routes", () => {
   let authorizedToken: string;
@@ -194,6 +195,31 @@ describe("cat-care routes", () => {
         { role: "assistant", content: "First reply" },
         { role: "user", content: "Second question" },
       ]);
+    });
+
+    it("finishes the reply stream without error when the cat is deleted before the stream ends", async () => {
+      const cat = await createCat("Chat Deleted Mid Stream Cat");
+      const conversation = (await (await createConversation(cat.id, authorizedToken)).json()) as ConversationResponse;
+      const release: { controller?: ReadableStreamDefaultController<Uint8Array> } = {};
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => {
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              release.controller = controller;
+              controller.enqueue(new TextEncoder().encode("Hello"));
+            },
+          });
+          return new Response(stream, { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } });
+        }),
+      );
+
+      const res = await sendMessage(cat.id, conversation.id, "hi", authorizedToken);
+      expect(res.status).toBe(200);
+      await cleanupCatCareRows({ catIds: [cat.id], playerIds: [] });
+      release.controller!.close();
+
+      await expect(res.text()).resolves.toBe("Hello");
     });
 
     it("404s when the conversation does not belong to this cat", async () => {

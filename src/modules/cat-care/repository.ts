@@ -442,8 +442,16 @@ export async function findConversationById(id: string) {
 }
 
 export async function createMessage(input: { conversationId: string; role: MessageRole; content: string }) {
-  const [row] = await db.insert(messages).values(input).returning();
-  return row;
+  return db.transaction(async (tx) => {
+    const [conversation] = await tx
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(eq(conversations.id, input.conversationId))
+      .for("share");
+    if (!conversation) return undefined;
+    const [row] = await tx.insert(messages).values(input).returning();
+    return row;
+  });
 }
 
 // 送給 eve 當多輪對話的歷史 context(票 24),依時間正序(舊到新),跟前端呈現順序一致。

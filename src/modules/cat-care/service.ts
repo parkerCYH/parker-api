@@ -650,7 +650,8 @@ export async function sendMessage(
   const conversation = await repo.findConversationById(conversationId);
   if (!conversation || conversation.catId !== catId) return { kind: "not_found" };
 
-  await repo.createMessage({ conversationId, role: "user", content });
+  const userMessage = await repo.createMessage({ conversationId, role: "user", content });
+  if (!userMessage) return { kind: "not_found" };
 
   const [catCareData, history] = await Promise.all([
     gatherCatCareData(catId),
