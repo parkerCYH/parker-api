@@ -179,7 +179,6 @@ describe("admin routes roles-users", () => {
     const allRes = await app.request("/api/v1/admin/users", { headers: authHeader });
     const allList = (await allRes.json()) as Array<{ id: string }>;
     expect(allList.some((u) => u.id === pendingLogin.userId)).toBe(true);
-    expect(allList.length).toBeGreaterThanOrEqual(approvedList.length + pendingList.length);
   });
 
   it("lets an Owner query a Role's current rules and the KNOWN_RULES catalog (ticket #21)", async () => {

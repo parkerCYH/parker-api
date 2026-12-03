@@ -13,7 +13,6 @@ export default defineConfig({
     globalSetup: ["./vitest.global-setup.ts"],
     include: ["src/**/*.test.ts"],
     passWithNoTests: true,
-    fileParallelism: false,
     env: {
       DATABASE_URL: databaseUrl,
       JWT_SECRET: process.env.JWT_SECRET ?? "test-jwt-secret",
