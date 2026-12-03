@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
 import { env } from "../../shared/env.js";
 import { createRole } from "../rbac/index.js";
@@ -9,6 +9,8 @@ import {
   ApprovedResponse,
   loginAs,
   loginWithRole,
+  cleanupAdminTestData,
+  trackRoleId,
 } from "./routes.e2e.helpers.js";
 
 vi.mock("../../shared/env.js", async (importOriginal) => {
@@ -23,8 +25,13 @@ describe("admin routes roles-users", () => {
     mutableEnv.SUPER_ADMIN_EMAILS = OWNER_PROFILE.email;
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.unstubAllGlobals();
+    await cleanupAdminTestData({ includeShared: false });
+  });
+
+  afterAll(async () => {
+    await cleanupAdminTestData({ includeShared: true });
   });
 
   it("lets an Owner manage Roles and their rules end to end", async () => {
@@ -38,6 +45,7 @@ describe("admin routes roles-users", () => {
     });
     expect(createRes.status).toBe(201);
     const role = (await createRes.json()) as { id: string; name: string };
+    trackRoleId(role.id);
 
     const listRes = await app.request("/api/v1/admin/roles", { headers: authHeader });
     expect(listRes.status).toBe(200);
@@ -186,6 +194,7 @@ describe("admin routes roles-users", () => {
     const authHeader = { authorization: `Bearer ${owner.accessToken}` };
 
     const role = await createRole(`Rule-Query-${randomUUID()}`);
+    trackRoleId(role.id);
     await app.request(`/api/v1/admin/roles/${role.id}/rules`, {
       method: "POST",
       headers: { "content-type": "application/json", ...authHeader },
@@ -217,6 +226,7 @@ describe("admin routes roles-users", () => {
     const authHeader = { authorization: `Bearer ${superAdmin.accessToken}` };
 
     const role = await createRole(`Rule-Query-Forbidden-${randomUUID()}`);
+    trackRoleId(role.id);
 
     const roleRulesRes = await app.request(`/api/v1/admin/roles/${role.id}/rules`, { headers: authHeader });
     expect(roleRulesRes.status).toBe(403);

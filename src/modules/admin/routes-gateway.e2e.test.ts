@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
 import { env } from "../../shared/env.js";
 import { createRole } from "../rbac/index.js";
@@ -12,6 +12,9 @@ import {
   loginAs,
   loginWithRole,
   loginPlayerWithCatCareAccess,
+  cleanupAdminTestData,
+  trackRoleId,
+  trackCatId,
 } from "./routes.e2e.helpers.js";
 
 vi.mock("../../shared/env.js", async (importOriginal) => {
@@ -26,8 +29,13 @@ describe("admin routes gateway", () => {
     mutableEnv.SUPER_ADMIN_EMAILS = OWNER_PROFILE.email;
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.unstubAllGlobals();
+    await cleanupAdminTestData({ includeShared: false });
+  });
+
+  afterAll(async () => {
+    await cleanupAdminTestData({ includeShared: true });
   });
 
   it("lets an Owner call the cat-care gateway route", async () => {
@@ -63,6 +71,7 @@ describe("admin routes gateway", () => {
     // 真的逐條查 rbac.role_rules、不是永遠放行。approve API 的 roleName enum 只接受
     // Owner/SuperAdmin/Viewer,這裡直接呼叫 rbac 的 createRole 繞過,再用 repository 指派。
     const noRulesRole = await createRole(`NoRules-${randomUUID()}`);
+    trackRoleId(noRulesRole.id);
 
     const noRulesApplicant = {
       sub: `google-norules-${randomUUID()}`,
@@ -106,6 +115,7 @@ describe("admin routes gateway", () => {
       body: JSON.stringify({ name: "Gateway Detail Cat" }),
     });
     const cat = (await createCatRes.json()) as { id: string; name: string };
+    trackCatId(cat.id);
 
     await app.request(`/api/v1/cat-care/cats/${cat.id}/bowel-movements`, {
       method: "POST",
@@ -167,6 +177,7 @@ describe("admin routes gateway", () => {
       body: JSON.stringify({ name: "Archived Gateway Cat" }),
     });
     const cat = (await createCatRes.json()) as { id: string };
+    trackCatId(cat.id);
 
     const archiveRes = await app.request(`/api/v1/cat-care/cats/${cat.id}`, {
       method: "DELETE",
@@ -206,6 +217,7 @@ describe("admin routes gateway", () => {
       body: JSON.stringify({ name: "Chip Player Gateway Cat" }),
     });
     const cat = (await createCatRes.json()) as { id: string };
+    trackCatId(cat.id);
 
     await app.request(`/api/v1/cat-care/cats/${cat.id}/chip-player`, {
       method: "PUT",
@@ -269,6 +281,7 @@ describe("admin routes gateway", () => {
 
   it("forbids a caller without admin.catCare.viewAll from the new cat-care gateway routes", async () => {
     const noRulesRole = await createRole(`NoCatCareRules-${randomUUID()}`);
+    trackRoleId(noRulesRole.id);
 
     const noRulesApplicant = {
       sub: `google-nocatcare-${randomUUID()}`,

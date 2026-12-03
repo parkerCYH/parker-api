@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
 import { env } from "../../shared/env.js";
 import { canUser } from "./service.js";
@@ -10,6 +10,7 @@ import {
   ApprovedResponse,
   loginAs,
   loginWithRole,
+  cleanupAdminTestData,
 } from "./routes.e2e.helpers.js";
 
 vi.mock("../../shared/env.js", async (importOriginal) => {
@@ -24,8 +25,13 @@ describe("admin routes approval", () => {
     mutableEnv.SUPER_ADMIN_EMAILS = OWNER_PROFILE.email;
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.unstubAllGlobals();
+    await cleanupAdminTestData({ includeShared: false });
+  });
+
+  afterAll(async () => {
+    await cleanupAdminTestData({ includeShared: true });
   });
 
   it("bootstraps the first User via SUPER_ADMIN_EMAILS with Owner role (ADR-0007)", async () => {

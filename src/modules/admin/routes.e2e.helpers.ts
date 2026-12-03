@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import { vi } from "vitest";
 import app from "../../app.js";
 import { verifyPlayerAccessToken } from "../auth/index.js";
+import { deletePlayerRowsById } from "../auth/testing.js";
+import { cleanupCatCareRows } from "../cat-care/testing.js";
+import { deleteRole } from "../rbac/index.js";
+import { cleanupHouseUserRows, findUserRowsByEmail } from "./testing.js";
 
 export const OWNER_PROFILE = {
   sub: `google-owner-${randomUUID()}`,
@@ -19,8 +23,42 @@ export const APPLICANT_PROFILE = {
 
 let currentProfile = OWNER_PROFILE;
 
+const SHARED_EMAILS = new Set([OWNER_PROFILE.email, APPLICANT_PROFILE.email]);
+const createdEmails = new Set<string>();
+const createdPlayerIds = new Set<string>();
+const createdCatIds = new Set<string>();
+const createdRoleIds = new Set<string>();
+
+export function trackCatId(id: string) {
+  createdCatIds.add(id);
+}
+
+export function trackRoleId(id: string) {
+  createdRoleIds.add(id);
+}
+
+export async function cleanupAdminTestData(options: { includeShared: boolean }) {
+  const emails = [...createdEmails].filter((email) => options.includeShared || !SHARED_EMAILS.has(email));
+  const userIds: string[] = [];
+  for (const email of emails) {
+    for (const row of await findUserRowsByEmail(email)) userIds.push(row.id);
+  }
+  const catIds = [...createdCatIds];
+  const playerIds = [...createdPlayerIds];
+  const roleIds = [...createdRoleIds];
+  createdCatIds.clear();
+  createdPlayerIds.clear();
+  createdRoleIds.clear();
+  for (const email of emails) createdEmails.delete(email);
+  await cleanupCatCareRows({ catIds, playerIds });
+  await deletePlayerRowsById(playerIds);
+  await cleanupHouseUserRows({ emails, userIds });
+  for (const roleId of roleIds) await deleteRole(roleId);
+}
+
 export function setCurrentProfile(profile: typeof OWNER_PROFILE) {
   currentProfile = profile;
+  createdEmails.add(profile.email);
 }
 
 export function stubGoogleFetch() {
@@ -72,6 +110,7 @@ export function parseAdminCallbackRedirect(location: string) {
 // 換 token」包起來,回傳跟改版前一樣形狀的 Response,讓其餘既有測試不用大改。
 export async function loginAs(profile: typeof OWNER_PROFILE): Promise<Response> {
   currentProfile = profile;
+  createdEmails.add(profile.email);
   stubGoogleFetch();
 
   const startRes = await app.request("/api/v1/admin/login/google");
@@ -146,6 +185,7 @@ export async function loginPlayerWithCatCareAccess() {
   const location = attempt.headers.get("location") ?? "";
   const accessToken = new URL(location).searchParams.get("accessToken") ?? "";
   const { playerId } = await verifyPlayerAccessToken(accessToken);
+  createdPlayerIds.add(playerId);
 
   return { playerId, accessToken, profile: playerProfile };
 }

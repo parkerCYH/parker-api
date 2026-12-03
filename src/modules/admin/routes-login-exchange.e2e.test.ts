@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
 import { env } from "../../shared/env.js";
 import { expireLoginExchangeCode } from "./testing.js";
@@ -11,6 +11,7 @@ import {
   parseAdminCallbackRedirect,
   loginAs,
   setCurrentProfile,
+  cleanupAdminTestData,
 } from "./routes.e2e.helpers.js";
 
 vi.mock("../../shared/env.js", async (importOriginal) => {
@@ -25,8 +26,13 @@ describe("admin routes login-exchange", () => {
     mutableEnv.SUPER_ADMIN_EMAILS = OWNER_PROFILE.email;
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.unstubAllGlobals();
+    await cleanupAdminTestData({ includeShared: false });
+  });
+
+  afterAll(async () => {
+    await cleanupAdminTestData({ includeShared: true });
   });
 
   it("redirects an approved login to ADMIN_DASHBOARD_URL with a one-time code, exchangeable for real tokens (ADR-0008)", async () => {
