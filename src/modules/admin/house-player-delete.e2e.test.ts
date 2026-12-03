@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { eq, inArray, sql } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const failure = vi.hoisted(() => ({ failDeleteRoles: false }));
@@ -16,9 +15,20 @@ vi.mock("../rbac/index.js", async (importOriginal) => {
 });
 
 import app from "../../app.js";
-import { db } from "../../shared/db.js";
+import { findPlayerRowsByEmail } from "../auth/index.js";
 import { createRole, deleteRole, findRoleByName, listRoles, listRulesForRole } from "../rbac/index.js";
-import { inviteWhitelist, loginExchangeCodes, refreshTokens, users } from "./schema.js";
+import {
+  approveUserRow,
+  cleanupHouseUserRows,
+  findUserRowsByEmail,
+  insertProbeUser,
+  insertWhitelistRow,
+  listLoginCodeIdsOfUsers,
+  listRefreshTokenIdsOfUsers,
+  listWhitelistEmailsIn,
+  setUserRoleRow,
+  snapshotUserRows,
+} from "./index.js";
 
 const DELETE_PATH = "/api/v1/admin/house-player/delete";
 
@@ -69,17 +79,17 @@ async function loginUser(created: Created) {
 async function addWhitelist(createdBy: string, roleId: string) {
   const email = `whitelist-${randomUUID()}@example.com`;
   createdEmails.push(email);
-  await db.insert(inviteWhitelist).values({ email, roleId, createdBy });
+  await insertWhitelistRow({ email, roleId, createdBy });
   return email;
 }
 
 async function snapshot(userIds: string[], roleIds: string[], emails: string[]) {
   const roles = (await listRoles()).filter((role) => roleIds.includes(role.id)).map((role) => role.id);
   return {
-    users: (await db.select().from(users).where(inArray(users.id, userIds))).map((row) => [row.id, row.roleId, row.approvedBy]),
-    refresh: (await db.select({ id: refreshTokens.id }).from(refreshTokens).where(inArray(refreshTokens.userId, userIds))).map((row) => row.id).sort(),
-    codes: (await db.select({ id: loginExchangeCodes.id }).from(loginExchangeCodes).where(inArray(loginExchangeCodes.userId, userIds))).map((row) => row.id).sort(),
-    whitelist: (await db.select({ email: inviteWhitelist.email }).from(inviteWhitelist).where(inArray(inviteWhitelist.email, emails))).map((row) => row.email).sort(),
+    users: await snapshotUserRows(userIds),
+    refresh: await listRefreshTokenIdsOfUsers(userIds),
+    codes: await listLoginCodeIdsOfUsers(userIds),
+    whitelist: await listWhitelistEmailsIn(emails),
     roles: roles.sort(),
   };
 }
@@ -89,8 +99,8 @@ const FIXED_PLAYER_EMAIL = "fixed-player@test.parker.local";
 const FIXED_ROLE_NAME = "House Player Fixed User";
 
 async function fixedState(): Promise<string> {
-  const fixedUsers = await db.select().from(users).where(eq(users.email, FIXED_USER_EMAIL));
-  const fixedPlayers = (await db.execute(sql`select to_jsonb(t)::text as r from app_auth.players t where t.email = ${FIXED_PLAYER_EMAIL}`)).rows;
+  const fixedUsers = await findUserRowsByEmail(FIXED_USER_EMAIL);
+  const fixedPlayers = await findPlayerRowsByEmail(FIXED_PLAYER_EMAIL);
   const fixedRole = await findRoleByName(FIXED_ROLE_NAME);
   expect([fixedUsers.length, fixedPlayers.length, fixedRole === undefined ? 0 : 1]).toEqual([1, 1, 1]);
   const rules = (await listRulesForRole(fixedRole!.id)).sort();
@@ -103,12 +113,7 @@ async function fixedState(): Promise<string> {
 afterEach(async () => {
   failure.failDeleteRoles = false;
   vi.restoreAllMocks();
-  if (createdEmails.length > 0) await db.delete(inviteWhitelist).where(inArray(inviteWhitelist.email, createdEmails));
-  if (createdUserIds.length > 0) {
-    await db.delete(inviteWhitelist).where(inArray(inviteWhitelist.createdBy, createdUserIds));
-    await db.update(users).set({ approvedBy: null }).where(inArray(users.approvedBy, createdUserIds));
-    await db.delete(users).where(inArray(users.id, createdUserIds));
-  }
+  await cleanupHouseUserRows({ emails: createdEmails, userIds: createdUserIds });
   for (const roleId of createdRoleIds) await deleteRole(roleId).catch(() => undefined);
   createdEmails.length = 0;
   createdUserIds.length = 0;
@@ -136,7 +141,7 @@ describe("House Player User delete: gate", () => {
     const victim = await createUser();
     const res = await post(DELETE_PATH, { userIds: [victim.userId] }, target);
     expect(res.status).toBe(404);
-    expect(await db.select().from(users).where(eq(users.id, victim.userId))).toHaveLength(1);
+    expect(await snapshotUserRows([victim.userId])).toHaveLength(1);
   });
 
   it("deletes when the switch is on in a non-production environment", async () => {
@@ -145,7 +150,7 @@ describe("House Player User delete: gate", () => {
     const res = await post(DELETE_PATH, { userIds: [victim.userId] }, target);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ deleted: 1 });
-    expect(await db.select().from(users).where(eq(users.id, victim.userId))).toEqual([]);
+    expect(await snapshotUserRows([victim.userId])).toEqual([]);
   });
 });
 
@@ -168,10 +173,7 @@ describe("House Player User delete: removal", () => {
     const viewer = await findRoleByName("Viewer");
     const replaced = await createRole(`house-player-test-viewer-${randomUUID()}`);
     createdRoleIds.push(replaced.id);
-    await db
-      .update(users)
-      .set({ roleId: viewer?.id ?? replaced.id, approvedBy: approver.userId, approvedAt: new Date() })
-      .where(eq(users.id, approved.userId));
+    await approveUserRow(approved.userId, { roleId: viewer?.id ?? replaced.id, approvedBy: approver.userId });
     const email = await addWhitelist(approver.userId, approved.roleId as string);
     const userIds = [approver.userId, approved.userId];
     const roleIds = [approver.roleId as string, approved.roleId as string];
@@ -196,9 +198,9 @@ describe("House Player User delete: removal", () => {
 
 describe("House Player User delete: rejections", () => {
   async function insertUser(googleSub: string, email: string) {
-    const [row] = await db.insert(users).values({ googleSub, email, name: "Probe" }).returning();
-    createdUserIds.push(row!.id);
-    return row!.id;
+    const id = await insertProbeUser(googleSub, email);
+    createdUserIds.push(id);
+    return id;
   }
 
   it.each([
@@ -237,7 +239,7 @@ describe("House Player User delete: rejections", () => {
   it("rejects when a User outside the request still uses the dedicated Role", async () => {
     const target = await approvedUser();
     const bystander = await createUser({ status: "approved" });
-    await db.update(users).set({ roleId: target.roleId }).where(eq(users.id, bystander.userId));
+    await setUserRoleRow(bystander.userId, target.roleId);
     const ids = [target.userId, bystander.userId];
     const roleIds = [target.roleId as string];
     const before = await snapshot(ids, roleIds, []);

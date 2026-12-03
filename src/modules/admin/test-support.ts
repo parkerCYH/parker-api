@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "../../shared/db.js";
-import { loginExchangeCodes, refreshTokens, users } from "./schema.js";
+import { inviteWhitelist, loginExchangeCodes, refreshTokens, users } from "./schema.js";
 
 export async function expireLoginExchangeCode(code: string) {
   await db
@@ -72,4 +72,50 @@ export async function listRefreshTokenRowsOfUser(userId: string) {
 
 export async function markUserRejectedWithoutRole(userId: string) {
   await db.update(users).set({ roleId: null, rejectedAt: new Date() }).where(eq(users.id, userId));
+}
+
+export async function insertWhitelistRow(input: { email: string; roleId: string; createdBy: string }) {
+  await db.insert(inviteWhitelist).values(input);
+}
+
+export async function snapshotUserRows(userIds: string[]) {
+  const rows = await db.select().from(users).where(inArray(users.id, userIds));
+  return rows.map((row) => [row.id, row.roleId, row.approvedBy]);
+}
+
+export async function listRefreshTokenIdsOfUsers(userIds: string[]) {
+  const rows = await db.select({ id: refreshTokens.id }).from(refreshTokens).where(inArray(refreshTokens.userId, userIds));
+  return rows.map((row) => row.id).sort();
+}
+
+export async function listLoginCodeIdsOfUsers(userIds: string[]) {
+  const rows = await db.select({ id: loginExchangeCodes.id }).from(loginExchangeCodes).where(inArray(loginExchangeCodes.userId, userIds));
+  return rows.map((row) => row.id).sort();
+}
+
+export async function listWhitelistEmailsIn(emails: string[]) {
+  const rows = await db.select({ email: inviteWhitelist.email }).from(inviteWhitelist).where(inArray(inviteWhitelist.email, emails));
+  return rows.map((row) => row.email).sort();
+}
+
+export async function cleanupHouseUserRows(input: { emails: string[]; userIds: string[] }) {
+  if (input.emails.length > 0) await db.delete(inviteWhitelist).where(inArray(inviteWhitelist.email, input.emails));
+  if (input.userIds.length > 0) {
+    await db.delete(inviteWhitelist).where(inArray(inviteWhitelist.createdBy, input.userIds));
+    await db.update(users).set({ approvedBy: null }).where(inArray(users.approvedBy, input.userIds));
+    await db.delete(users).where(inArray(users.id, input.userIds));
+  }
+}
+
+export async function insertProbeUser(googleSub: string, email: string) {
+  const [row] = await db.insert(users).values({ googleSub, email, name: "Probe" }).returning();
+  return row!.id;
+}
+
+export async function setUserRoleRow(userId: string, roleId: string | null | undefined) {
+  await db.update(users).set({ roleId }).where(eq(users.id, userId));
+}
+
+export async function approveUserRow(userId: string, input: { roleId: string; approvedBy: string }) {
+  await db.update(users).set({ roleId: input.roleId, approvedBy: input.approvedBy, approvedAt: new Date() }).where(eq(users.id, userId));
 }
