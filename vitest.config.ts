@@ -13,6 +13,7 @@ export default defineConfig({
     globalSetup: ["./vitest.global-setup.ts"],
     include: ["src/**/*.test.ts"],
     passWithNoTests: true,
+    poolOptions: { forks: { minForks: 1, maxForks: 4 } },
     env: {
       DATABASE_URL: databaseUrl,
       JWT_SECRET: process.env.JWT_SECRET ?? "test-jwt-secret",
