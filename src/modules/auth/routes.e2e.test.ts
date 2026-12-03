@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
 import { canPlayer, grantAccess } from "./index.js";
+import { deletePlayerRowsById, findPlayerRowsByEmail } from "./testing.js";
 
 const APP_REFERER = "http://test.cat-care.local/login";
 const APP_REDIRECT_URL = "http://test.cat-care.local/login/callback";
@@ -10,15 +11,28 @@ const APP_REDIRECT_URL = "http://test.cat-care.local/login/callback";
 const OTHER_APP_REFERER = "http://test.other-app.local/login";
 const OTHER_APP_REDIRECT_URL = "http://test.other-app.local/login/callback";
 
+const createdEmails: string[] = [];
+
 let currentProfile = makeGoogleProfile();
 
 function makeGoogleProfile() {
+  const email = `player-${randomUUID()}@example.com`;
+  createdEmails.push(email);
   return {
     sub: `google-${randomUUID()}`,
-    email: `player-${randomUUID()}@example.com`,
+    email,
     name: "Test Player",
     picture: "https://example.com/avatar.png",
   };
+}
+
+async function cleanupCreatedPlayers() {
+  const emails = createdEmails.splice(0);
+  const ids: string[] = [];
+  for (const email of emails) {
+    for (const row of await findPlayerRowsByEmail(email)) ids.push(row.id);
+  }
+  await deletePlayerRowsById(ids);
 }
 
 function stubGoogleFetch() {
@@ -76,8 +90,14 @@ async function attemptLogin(referer: string | undefined = APP_REFERER) {
 }
 
 describe("auth routes", () => {
-  afterEach(() => {
+  afterEach(async () => {
     vi.unstubAllGlobals();
+    await cleanupCreatedPlayers();
+    currentProfile = makeGoogleProfile();
+  });
+
+  afterAll(async () => {
+    await cleanupCreatedPlayers();
   });
 
   it("redirects to Google with a state cookie when the Referer resolves to a known app", async () => {

@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   envOverrides: {} as Record<string, string>,
@@ -14,6 +14,8 @@ vi.mock("../../shared/env.js", async (importOriginal) => {
 
 import app from "../../app.js";
 import { evaluateEveDoubleGate } from "../../shared/house-player-gate.js";
+import { deletePlayerRowsById } from "../auth/testing.js";
+import { cleanupCatCareRows, findCatIdsOfPlayers } from "../cat-care/testing.js";
 import { countCatCareActivity, pendingBloodworkJobCount } from "../cat-care/index.js";
 import { pingEve } from "./client.js";
 import { DOUBLE_BLOODWORK_VALUES, DOUBLE_CHAT_CHUNKS, DOUBLE_HEALTH_ADVICE } from "./double.js";
@@ -185,6 +187,13 @@ describe("eve double", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     state.envOverrides = {};
+  });
+
+  afterAll(async () => {
+    if (!playerId) return;
+    const catIds = await findCatIdsOfPlayers([playerId]);
+    await cleanupCatCareRows({ catIds, playerIds: [playerId] });
+    await deletePlayerRowsById([playerId]);
   });
 
   describe("completes all three features without calling eve", () => {

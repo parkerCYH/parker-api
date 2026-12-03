@@ -1,13 +1,41 @@
 import { randomUUID } from "node:crypto";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
 import { evaluateHousePlayerGate } from "../../shared/house-player-gate.js";
 import { seedFixedHousePlayer } from "../../shared/seed-fixed-house-player.js";
+import { cleanupHouseUserRows, findUserRowsByEmail } from "../admin/testing.js";
+import { cleanupCatCareRows, findCatIdsOfPlayers } from "../cat-care/testing.js";
+import { deleteRole, findRoleByName } from "../rbac/index.js";
 import { createPlayer } from "./repository.js";
-import { findPlayerRowById, findPlayerRowsByEmail } from "./testing.js";
+import { deletePlayerRowsById, findPlayerRowById, findPlayerRowsByEmail } from "./testing.js";
 
 const CAT_CARE_REFERER = "http://test.cat-care.local/login";
 const OTHER_APP_REFERER = "http://test.other-app.local/login";
+
+const createdPlayerIds = new Set<string>();
+const createdPlayerEmails = new Set<string>();
+const createdUserEmails = new Set<string>();
+const createdRoleNames = new Set<string>();
+
+afterAll(async () => {
+  for (const email of createdPlayerEmails) {
+    for (const row of await findPlayerRowsByEmail(email)) createdPlayerIds.add(row.id);
+  }
+  const playerIds = [...createdPlayerIds];
+  const catIds = await findCatIdsOfPlayers(playerIds);
+  await cleanupCatCareRows({ catIds, playerIds });
+  await deletePlayerRowsById(playerIds);
+  const emails = [...createdUserEmails];
+  const userIds: string[] = [];
+  for (const email of emails) {
+    for (const row of await findUserRowsByEmail(email)) userIds.push(row.id);
+  }
+  await cleanupHouseUserRows({ emails, userIds });
+  for (const name of createdRoleNames) {
+    const role = await findRoleByName(name);
+    if (role) await deleteRole(role.id);
+  }
+});
 
 interface Created {
   playerId: string;
@@ -23,7 +51,9 @@ async function createHousePlayer(): Promise<Created> {
     body: JSON.stringify({}),
   });
   expect(res.status).toBe(201);
-  return (await res.json()) as Created;
+  const created = (await res.json()) as Created;
+  createdPlayerIds.add(created.playerId);
+  return created;
 }
 
 function login(email: string, password: string, referer = CAT_CARE_REFERER) {
@@ -77,9 +107,11 @@ describe("House Player login", () => {
   });
 
   it("rejects a Player without a password", async () => {
+    const googleOnlyEmail = `google-only-${randomUUID()}@example.com`;
+    createdPlayerEmails.add(googleOnlyEmail);
     const googleOnly = await createPlayer({
       googleSub: `google-only-${randomUUID()}`,
-      email: `google-only-${randomUUID()}@example.com`,
+      email: googleOnlyEmail,
       name: "Google Only",
     });
     const res = await login(googleOnly.email, "");
@@ -192,6 +224,9 @@ describe("environment gate", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({}),
     });
+    if (createRes.status === 201) {
+      createdPlayerIds.add(((await createRes.json()) as Created).playerId);
+    }
     return [loginRes.status, createRes.status];
   }
 
@@ -231,6 +266,9 @@ describe("fixed House Player seed", () => {
       userEmail: `seed-user-${randomUUID()}@test.parker.local`,
       userRoleName: `seed-role-${randomUUID()}`,
     };
+    createdPlayerEmails.add(email);
+    createdUserEmails.add(targets.userEmail);
+    createdRoleNames.add(targets.userRoleName);
     const first = await seedFixedHousePlayer(url, "fake-seed-password-one", targets);
     const second = await seedFixedHousePlayer(url, "fake-seed-password-two", targets);
     expect(second).toBe(first);

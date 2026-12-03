@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import {
   addRuleToRole,
   createRole,
@@ -9,16 +9,28 @@ import {
   roleHasRule,
 } from "./index.js";
 
+const createdRoleIds: string[] = [];
+
+async function createTrackedRole(name: string) {
+  const role = await createRole(name);
+  createdRoleIds.push(role.id);
+  return role;
+}
+
 describe("rbac", () => {
+  afterAll(async () => {
+    for (const id of createdRoleIds) await deleteRole(id);
+  });
+
   it("creates a Role and lists it", async () => {
-    const role = await createRole(`Test-${randomUUID()}`);
+    const role = await createTrackedRole(`Test-${randomUUID()}`);
 
     const roles = await listRoles();
     expect(roles.some((r) => r.id === role.id)).toBe(true);
   });
 
   it("addRuleToRole grants the rule, removeRuleFromRole revokes it", async () => {
-    const role = await createRole(`Test-${randomUUID()}`);
+    const role = await createTrackedRole(`Test-${randomUUID()}`);
 
     expect(await roleHasRule(role.id, "some.resource.action")).toBe(false);
 
@@ -30,7 +42,7 @@ describe("rbac", () => {
   });
 
   it("roleHasRule is false for a rule the Role was never given", async () => {
-    const role = await createRole(`Test-${randomUUID()}`);
+    const role = await createTrackedRole(`Test-${randomUUID()}`);
     expect(await roleHasRule(role.id, "never.granted.rule")).toBe(false);
   });
 
@@ -39,7 +51,7 @@ describe("rbac", () => {
   });
 
   it("addRuleToRole is idempotent (same role+rule twice doesn't error)", async () => {
-    const role = await createRole(`Test-${randomUUID()}`);
+    const role = await createTrackedRole(`Test-${randomUUID()}`);
 
     await addRuleToRole(role.id, "dup.rule.check");
     await addRuleToRole(role.id, "dup.rule.check");
@@ -48,7 +60,7 @@ describe("rbac", () => {
   });
 
   it("deleteRole removes the Role and cascades its rules", async () => {
-    const role = await createRole(`Test-${randomUUID()}`);
+    const role = await createTrackedRole(`Test-${randomUUID()}`);
     await addRuleToRole(role.id, "some.resource.action");
 
     await deleteRole(role.id);
