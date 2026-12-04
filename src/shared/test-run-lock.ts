@@ -2,7 +2,7 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const LOCK_DIR = join(tmpdir(), "parker-api-test-runs");
+const DEFAULT_LOCK_DIR = join(tmpdir(), "parker-api-test-runs");
 
 function isProcessAlive(pid: number): boolean {
   try {
@@ -13,17 +13,17 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
-export function acquireTestRunLock(): () => void {
-  mkdirSync(LOCK_DIR, { recursive: true });
-  const lockFile = join(LOCK_DIR, String(process.pid));
+export function acquireTestRunLock(lockDir: string = DEFAULT_LOCK_DIR): () => void {
+  mkdirSync(lockDir, { recursive: true });
+  const lockFile = join(lockDir, String(process.pid));
   writeFileSync(lockFile, String(Date.now()));
   return () => rmSync(lockFile, { force: true });
 }
 
-export function isTestRunActive(): boolean {
+export function isTestRunActive(lockDir: string = DEFAULT_LOCK_DIR): boolean {
   let names: string[];
   try {
-    names = readdirSync(LOCK_DIR);
+    names = readdirSync(lockDir);
   } catch {
     return false;
   }
@@ -34,7 +34,7 @@ export function isTestRunActive(): boolean {
     if (Number.isInteger(pid) && isProcessAlive(pid)) {
       active = true;
     } else {
-      rmSync(join(LOCK_DIR, name), { force: true });
+      rmSync(join(lockDir, name), { force: true });
     }
   }
   return active;
