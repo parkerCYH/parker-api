@@ -33,6 +33,7 @@ export const auth = betterAuth({
     env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
       ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } }
       : {},
+  onAPIError: { errorURL: "/api/v1/auth/google/failed" },
   advanced: { database: { generateId: "uuid" } },
   plugins: [bearer()],
 });

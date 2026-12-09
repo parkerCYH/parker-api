@@ -1,9 +1,11 @@
-import { randomBytes } from "node:crypto";
 import {
-  buildGoogleAuthUrl,
   createLoginExchangeCode,
-  exchangeGoogleCode,
   getPlayerProfile,
+  isStateError,
+  mapGoogleError,
+  redirectWithCookies,
+  startGoogleLogin,
+  takeSocialSession,
   verifySessionToken,
 } from "../auth/index.js";
 import {
@@ -26,7 +28,6 @@ import {
 } from "../rbac/index.js";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { env } from "../../shared/env.js";
 import {
   addToWhitelist,
@@ -36,14 +37,12 @@ import {
   canUser,
   canViewUsers,
   exchangeAdminLoginCode,
-  loginWithGoogleProfile,
+  applyOrLogin,
   listUsers,
   listWhitelist,
   rejectUser,
   removeFromWhitelist,
 } from "./service.js";
-
-const STATE_COOKIE = "admin_oauth_state";
 
 const errorResponseSchema = z.object({
   error: z.string(),
@@ -110,86 +109,35 @@ const whitelistEntrySchema = z.object({
 
 export const adminRoutes = new OpenAPIHono();
 
-const loginRoute = createRoute({
-  method: "get",
-  path: "/login/google",
-  tags: ["admin"],
-  summary: "Redirect to Google's OAuth consent screen for a User application/login",
-  responses: {
-    302: { description: "Redirect to Google's OAuth consent screen" },
-  },
-});
+const ADMIN_COMPLETE_PATH = "/api/v1/admin/login/google/complete";
+const ADMIN_FAILED_PATH = "/api/v1/admin/login/google/failed";
 
-adminRoutes.openapi(loginRoute, (c) => {
-  const state = randomBytes(16).toString("hex");
+adminRoutes.get("/login/google", () =>
+  startGoogleLogin({ completePath: ADMIN_COMPLETE_PATH, failedPath: ADMIN_FAILED_PATH, app: "admin" }),
+);
 
-  setCookie(c, STATE_COOKIE, state, {
-    httpOnly: true,
-    sameSite: "Lax",
-    maxAge: 300,
-    path: "/",
-  });
-
-  return c.redirect(buildGoogleAuthUrl(state, env.ADMIN_GOOGLE_REDIRECT_URI));
-});
-
-const loginCallbackRoute = createRoute({
-  method: "get",
-  path: "/login/google/callback",
-  tags: ["admin"],
-  summary:
-    "Google OAuth callback: redirects to Admin Dashboard with a pending userId, or a one-time exchange code (ADR-0008)",
-  request: {
-    query: z.object({
-      code: z.string().optional(),
-      state: z.string().optional(),
-    }),
-  },
-  responses: {
-    302: { description: "Redirect to ADMIN_DASHBOARD_URL/auth/callback" },
-    400: {
-      description: "Missing or mismatched OAuth state",
-      content: { "application/json": { schema: errorResponseSchema } },
-    },
-  },
-});
-
-adminRoutes.openapi(loginCallbackRoute, async (c) => {
-  const { code, state } = c.req.valid("query");
-  const expectedState = getCookie(c, STATE_COOKIE);
-
-  deleteCookie(c, STATE_COOKIE, { path: "/" });
-
-  if (!state || !expectedState || state !== expectedState) {
-    return c.json({ error: "invalid_oauth_state" }, 400);
-  }
-
+adminRoutes.get("/login/google/failed", (c) => {
+  const error = c.req.query("error");
+  if (isStateError(error)) return c.json({ error: "invalid_oauth_state" }, 400);
   const redirectUrl = new URL("/auth/callback", env.ADMIN_DASHBOARD_URL);
+  redirectUrl.searchParams.set("error", mapGoogleError(error));
+  return c.redirect(redirectUrl.toString());
+});
 
-  if (!code) {
-    redirectUrl.searchParams.set("error", "access_denied");
-    return c.redirect(redirectUrl.toString());
-  }
-
-  let result;
-  try {
-    const profile = await exchangeGoogleCode(code, env.ADMIN_GOOGLE_REDIRECT_URI);
-    result = await loginWithGoogleProfile(profile);
-  } catch {
-    redirectUrl.searchParams.set("error", "google_auth_failed");
-    return c.redirect(redirectUrl.toString());
-  }
-
+adminRoutes.get("/login/google/complete", async (c) => {
+  const session = await takeSocialSession(c.req.raw.headers);
+  if (!session) return c.json({ error: "invalid_oauth_state" }, 400);
+  const redirectUrl = new URL("/auth/callback", env.ADMIN_DASHBOARD_URL);
+  const result = await applyOrLogin({ id: session.playerId, email: session.email });
   if (result.status === "pending") {
     redirectUrl.searchParams.set("status", "pending");
     redirectUrl.searchParams.set("userId", result.userId);
-    return c.redirect(redirectUrl.toString());
+    return redirectWithCookies(redirectUrl.toString(), session.clearCookies);
   }
-
   const exchangeCode = await createLoginExchangeCode(result.user.id);
   redirectUrl.searchParams.set("status", "approved");
   redirectUrl.searchParams.set("code", exchangeCode);
-  return c.redirect(redirectUrl.toString());
+  return redirectWithCookies(redirectUrl.toString(), session.clearCookies);
 });
 
 const loginExchangeRoute = createRoute({

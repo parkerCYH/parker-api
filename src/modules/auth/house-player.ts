@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { DbTransaction } from "../../shared/db.js";
 import { HouseDeleteRejected } from "../../shared/house-delete-rejected.js";
-import { generatePassword, hashPassword, verifyPassword } from "./password.js";
+import { generatePassword, hashPassword } from "./password.js";
 import * as repo from "./repository.js";
-import { createSessionToken } from "./login-exchange.js";
+import { revokeSessionToken, signInWithPassword } from "./credential-login.js";
 import { canPlayer, grantAccess } from "./service.js";
 
 export const HOUSE_PLAYER_EMAIL_DOMAIN = "test.parker.local";
@@ -39,18 +39,16 @@ export async function loginHousePlayer(
   input: { email: string; password: string; app: string },
   policy: HousePlayerLoginPolicy = grantAndCheckAppAccess,
 ): Promise<HousePlayerLoginResult> {
-  const player = await repo.findPlayerByEmail(input.email);
-  const account = player ? await repo.findCredentialAccount(player.id) : undefined;
-  const passwordOk = await verifyPassword(input.password, account?.password);
-  if (!player || !passwordOk) return { kind: "invalid_credentials" };
+  const signedIn = await signInWithPassword(input.email, input.password);
+  if (!signedIn) return { kind: "invalid_credentials" };
 
-  if ((await policy(player.id, input.app)) === "forbidden_app") {
-    return { kind: "forbidden_app", playerId: player.id };
+  if ((await policy(signedIn.playerId, input.app)) === "forbidden_app") {
+    await revokeSessionToken(signedIn.sessionToken);
+    return { kind: "forbidden_app", playerId: signedIn.playerId };
   }
 
-  const sessionToken = await createSessionToken(player.id);
-  console.info(`[auth] house-player login playerId=${player.id} app=${input.app}`);
-  return { kind: "ok", playerId: player.id, sessionToken };
+  console.info(`[auth] house-player login playerId=${signedIn.playerId} app=${input.app}`);
+  return { kind: "ok", playerId: signedIn.playerId, sessionToken: signedIn.sessionToken };
 }
 
 export async function upsertFixedHousePlayer(input: { email: string; name: string; password: string }) {

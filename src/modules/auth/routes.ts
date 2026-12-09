@@ -1,13 +1,18 @@
-import { randomBytes } from "node:crypto";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
-import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { env } from "../../shared/env.js";
 import { resolveAppByReferer } from "./app-domains.js";
-import { buildGoogleAuthUrl, exchangeGoogleCode } from "./google-oauth.js";
-import { exchangeLoginCode, createLoginExchangeCode } from "./login-exchange.js";
-import { canPlayer, findOrCreatePlayer, grantAccess } from "./service.js";
-
-const STATE_COOKIE = "auth_oauth_state";
+import { createLoginExchangeCode, exchangeLoginCode } from "./login-exchange.js";
+import {
+  betterAuthHandler,
+  GOOGLE_COMPLETE_PATH,
+  GOOGLE_FAILED_PATH,
+  isStateError,
+  mapGoogleError,
+  redirectWithCookies,
+  startGoogleLogin,
+  takeSocialSession,
+} from "./google-login.js";
+import { resolveAppByName } from "./app-domains.js";
+import { canPlayer, grantAccess } from "./service.js";
 
 const errorResponseSchema = z.object({
   error: z.string(),
@@ -24,139 +29,45 @@ const exchangeResponseSchema = z.object({
 
 export const authRoutes = new OpenAPIHono();
 
-interface OAuthStatePayload {
-  nonce: string;
-  app: string;
-  redirectUrl: string;
-}
-
-// state 同時扛兩個責任:CSRF nonce(對照 cookie)+ 記住 /google 那一步從 Referer 解析出的
-// app/redirectUrl——callback 收到的 Referer 是 accounts.google.com,不是原始前端網域,無法
-// 重新查表,所以把 /google 當下查到的結果直接編碼進 state,靠 cookie 比對確保沒被竄改。
-function encodeState(payload: OAuthStatePayload): string {
-  return Buffer.from(JSON.stringify(payload)).toString("base64url");
-}
-
-function decodeState(state: string): OAuthStatePayload | undefined {
-  try {
-    return JSON.parse(Buffer.from(state, "base64url").toString("utf8")) as OAuthStatePayload;
-  } catch {
-    return undefined;
-  }
-}
-
 function redirectWithError(redirectUrl: string, code: string): string {
   const url = new URL(redirectUrl);
   url.searchParams.set("error", code);
   return url.toString();
 }
 
-const googleLoginRoute = createRoute({
-  method: "get",
-  path: "/google",
-  tags: ["auth"],
-  summary: "Redirect to Google's OAuth consent screen (app resolved from the Referer domain, ADR-0006)",
-  responses: {
-    302: { description: "Redirect to Google's OAuth consent screen" },
-    400: {
-      description: "Missing or unrecognized Referer domain",
-      content: { "application/json": { schema: errorResponseSchema } },
-    },
-  },
-});
-
-authRoutes.openapi(googleLoginRoute, (c) => {
+authRoutes.get("/google", async (c) => {
   const resolved = resolveAppByReferer(c.req.header("referer"));
-  if (!resolved) {
-    return c.json({ error: "unknown_app_domain" }, 400);
-  }
-
-  const state = encodeState({ nonce: randomBytes(16).toString("hex"), ...resolved });
-
-  setCookie(c, STATE_COOKIE, state, {
-    httpOnly: true,
-    sameSite: "Lax",
-    maxAge: 300,
-    path: "/",
-  });
-
-  return c.redirect(buildGoogleAuthUrl(state, env.GOOGLE_REDIRECT_URI));
+  if (!resolved) return c.json({ error: "unknown_app_domain" }, 400);
+  return startGoogleLogin({ completePath: GOOGLE_COMPLETE_PATH, failedPath: GOOGLE_FAILED_PATH, app: resolved.app });
 });
 
-const googleCallbackRoute = createRoute({
-  method: "get",
-  path: "/google/callback",
-  tags: ["auth"],
-  summary:
-    "Google OAuth callback: finds/creates the Player, checks <app>.access, redirects back to the app's URL with a one-time code",
-  request: {
-    query: z.object({
-      code: z.string().optional(),
-      state: z.string().optional(),
-      error: z.string().optional(),
-    }),
-  },
-  responses: {
-    302: {
-      description:
-        "Redirect back to the app's registered URL — with ?code=<one-time code> on success, or ?error=<code> on cancellation/failure",
-    },
-    400: {
-      description: "Missing or mismatched OAuth state (can't safely redirect anywhere)",
-      content: { "application/json": { schema: errorResponseSchema } },
-    },
-  },
+authRoutes.get("/google/failed", (c) => {
+  const error = c.req.query("error");
+  const resolved = resolveAppByName(c.req.query("app"));
+  if (!resolved || isStateError(error)) return c.json({ error: "invalid_oauth_state" }, 400);
+  return c.redirect(redirectWithError(resolved.redirectUrl, mapGoogleError(error)));
 });
 
-authRoutes.openapi(googleCallbackRoute, async (c) => {
-  const { code, state, error } = c.req.valid("query");
-  const expectedState = getCookie(c, STATE_COOKIE);
+authRoutes.get("/google/complete", async (c) => {
+  const resolved = resolveAppByName(c.req.query("app"));
+  if (!resolved) return c.json({ error: "invalid_oauth_state" }, 400);
+  const session = await takeSocialSession(c.req.raw.headers);
+  if (!session) return c.json({ error: "invalid_oauth_state" }, 400);
 
-  deleteCookie(c, STATE_COOKIE, { path: "/" });
-
-  // 真正的 CSRF/state 過期情境:不知道該導去哪個 app,只能維持 400 JSON。
-  if (!state || !expectedState || state !== expectedState) {
-    return c.json({ error: "invalid_oauth_state" }, 400);
+  if (resolved.app === "catCare" || resolved.app === "weather") {
+    await grantAccess(session.playerId, `${resolved.app}.access`);
+  }
+  if (!(await canPlayer(session.playerId, `${resolved.app}.access`))) {
+    return redirectWithCookies(redirectWithError(resolved.redirectUrl, "forbidden_app"), session.clearCookies);
   }
 
-  const payload = decodeState(state);
-  if (!payload) {
-    return c.json({ error: "invalid_oauth_state" }, 400);
-  }
-
-  // Google 帶 error 回來(使用者取消)或根本沒給 code,一律當成 access_denied 導回 app——
-  // state 已經驗證過,知道該導去哪,不需要停在 parker-api 自己的網域。
-  if (error || !code) {
-    return c.redirect(redirectWithError(payload.redirectUrl, "access_denied"));
-  }
-
-  let profile;
-  try {
-    profile = await exchangeGoogleCode(code, env.GOOGLE_REDIRECT_URI);
-  } catch {
-    return c.redirect(redirectWithError(payload.redirectUrl, "google_auth_failed"));
-  }
-
-  const player = await findOrCreatePlayer(profile);
-  const appAccess = `${payload.app}.access`;
-
-  // cat-care 沒有任何管道能發 catCare.access(見 docs/services/auth.md「cat-care 登入即自動
-  // 授權」),登入即自動授權——grantAccess 本身 onConflictDoNothing,天生 idempotent,不用先查。
-  // 只影響這個 app;其他 app 的 <app>.access 仍要人工授予。
-  if (payload.app === "catCare" || payload.app === "weather") {
-    await grantAccess(player.id, appAccess);
-  }
-
-  if (!(await canPlayer(player.id, appAccess))) {
-    return c.redirect(redirectWithError(payload.redirectUrl, "forbidden_app"));
-  }
-
-  const exchangeCode = await createLoginExchangeCode(player.id);
-  const redirectUrl = new URL(payload.redirectUrl);
+  const exchangeCode = await createLoginExchangeCode(session.playerId);
+  const redirectUrl = new URL(resolved.redirectUrl);
   redirectUrl.searchParams.set("code", exchangeCode);
-
-  return c.redirect(redirectUrl.toString());
+  return redirectWithCookies(redirectUrl.toString(), session.clearCookies);
 });
+
+authRoutes.on(["GET", "POST"], "/better/*", (c) => betterAuthHandler(c.req.raw));
 
 const exchangeRoute = createRoute({
   method: "post",

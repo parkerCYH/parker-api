@@ -4,12 +4,12 @@ import { players } from "../auth/schema.js";
 import {
   createCredentialPlayer,
   createLoginExchangeCode,
-  createSessionToken,
+  revokeSessionToken,
+  signInWithPassword,
   deleteHousePlayerRows,
   generatePassword,
   getPlayerByEmail,
   setCredentialPlayerPassword,
-  verifyCredentialLogin,
 } from "../auth/index.js";
 import { db, type DbTransaction } from "../../shared/db.js";
 import { HouseDeleteRejected } from "../../shared/house-delete-rejected.js";
@@ -96,18 +96,22 @@ export type HouseUserLoginResult =
     };
 
 export async function loginHouseUser(input: { email: string; password: string }): Promise<HouseUserLoginResult> {
-  const player = await verifyCredentialLogin(input.email, input.password);
-  const user = player ? await repo.findUserById(player.id) : undefined;
-  if (!user) return { kind: "invalid_credentials" };
+  const signedIn = await signInWithPassword(input.email, input.password);
+  if (!signedIn) return { kind: "invalid_credentials" };
+  const user = await repo.findUserById(signedIn.playerId);
+  if (!user) {
+    await revokeSessionToken(signedIn.sessionToken);
+    return { kind: "invalid_credentials" };
+  }
 
   if (!user.roleId) {
+    await revokeSessionToken(signedIn.sessionToken);
     console.info(`[admin] house-player login pending userId=${user.id}`);
     return { kind: "pending", userId: user.id };
   }
 
-  const sessionToken = await createSessionToken(user.id);
   console.info(`[admin] house-player login userId=${user.id}`);
-  return { kind: "approved", sessionToken, user: toPublicUser(user) };
+  return { kind: "approved", sessionToken: signedIn.sessionToken, user: toPublicUser(user) };
 }
 
 export async function createHouseUserLoginCode(userId: string) {

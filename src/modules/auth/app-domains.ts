@@ -28,6 +28,11 @@ export function resolveAppByReferer(referer: string | undefined): AppDomainConfi
   return loadAppDomainTable()[host];
 }
 
+export function resolveAppByName(app: string | undefined): AppDomainConfig | undefined {
+  if (!app) return undefined;
+  return Object.values(loadAppDomainTable()).find((config) => config.app === app);
+}
+
 // 給 CORS middleware 用(ticket #29):AUTH_APP_DOMAINS 裡每個 app 的 redirectUrl 網域部分,
 // 不重複、不新增獨立的 CORS env var,跟 resolveAppByReferer 共用同一份設定。
 export function listAppOrigins(): string[] {

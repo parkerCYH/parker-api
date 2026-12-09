@@ -1,6 +1,5 @@
-import { hashPassword, verifyPassword } from "./password.js";
+import { hashPassword } from "./password.js";
 import * as repo from "./repository.js";
-import type { GoogleProfile } from "./google-oauth.js";
 
 function toPublicPlayer(player: { id: string; email: string; name: string; avatarUrl: string | null }) {
   return { id: player.id, email: player.email, name: player.name, avatarUrl: player.avatarUrl };
@@ -30,27 +29,6 @@ export async function getPlayerByEmail(email: string) {
   return toPublicPlayer(player);
 }
 
-export async function findOrCreatePlayer(profile: GoogleProfile) {
-  const linked = await repo.findAccount("google", profile.sub);
-  if (linked) {
-    const player = await repo.findPlayerById(linked.userId);
-    if (player) return player;
-  }
-  const existing = await repo.findPlayerByEmail(profile.email);
-  const player =
-    existing ??
-    (await repo.createPlayer({
-      email: profile.email,
-      name: profile.name,
-      avatarUrl: profile.picture,
-      emailVerified: true,
-    }));
-  if (!linked) {
-    await repo.createAccount({ userId: player.id, providerId: "google", accountId: profile.sub });
-  }
-  return player;
-}
-
 export async function createCredentialPlayer(input: { id?: string; email: string; name: string; password: string }) {
   const player = await repo.createPlayer({
     id: input.id,
@@ -64,11 +42,4 @@ export async function createCredentialPlayer(input: { id?: string; email: string
 
 export async function setCredentialPlayerPassword(playerId: string, password: string): Promise<void> {
   await repo.setCredentialPassword(playerId, await hashPassword(password));
-}
-
-export async function verifyCredentialLogin(email: string, password: string) {
-  const player = await repo.findPlayerByEmail(email);
-  const account = player ? await repo.findCredentialAccount(player.id) : undefined;
-  const ok = await verifyPassword(password, account?.password);
-  return ok ? player : undefined;
 }
