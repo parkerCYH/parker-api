@@ -1,5 +1,5 @@
 import { env } from "../../shared/env.js";
-import { auth, AUTH_BASE_PATH } from "./better-auth.js";
+import { auth } from "./better-auth.js";
 
 export const GOOGLE_COMPLETE_PATH = "/api/v1/auth/google/complete";
 export const GOOGLE_FAILED_PATH = "/api/v1/auth/google/failed";
@@ -26,6 +26,10 @@ function absolute(path: string, params: Record<string, string>): string {
   return url.toString();
 }
 
+function isUrlBody(body: unknown): body is { url: string } {
+  return typeof body === "object" && body !== null && "url" in body && typeof body.url === "string";
+}
+
 export async function startGoogleLogin(input: { completePath: string; failedPath: string; app: string }): Promise<Response> {
   const response = await auth.api.signInSocial({
     body: {
@@ -35,12 +39,10 @@ export async function startGoogleLogin(input: { completePath: string; failedPath
     },
     asResponse: true,
   });
-  const body = (await response.clone().json().catch(() => undefined)) as { url?: string } | undefined;
-  const location = response.headers.get("location") ?? body?.url;
+  const body = await response.clone().json().catch(() => ({}));
+  const location = response.headers.get("location") ?? (isUrlBody(body) ? body.url : undefined);
   if (!location) return response;
-  const headers = new Headers({ location });
-  for (const cookie of response.headers.getSetCookie()) headers.append("set-cookie", cookie);
-  return new Response(null, { status: 302, headers });
+  return redirectWithCookies(location, response.headers.getSetCookie());
 }
 
 export async function takeSocialSession(
@@ -57,9 +59,3 @@ export function redirectWithCookies(location: string, cookies: string[] = []): R
   for (const cookie of cookies) headers.append("set-cookie", cookie);
   return new Response(null, { status: 302, headers });
 }
-
-export function betterAuthHandler(request: Request): Promise<Response> {
-  return auth.handler(request);
-}
-
-export { AUTH_BASE_PATH };

@@ -2,7 +2,6 @@ import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { resolveAppByName, resolveAppByReferer } from "./app-domains.js";
 import { createLoginExchangeCode, exchangeLoginCode } from "./login-exchange.js";
 import {
-  betterAuthHandler,
   GOOGLE_COMPLETE_PATH,
   GOOGLE_FAILED_PATH,
   isStateError,
@@ -11,7 +10,8 @@ import {
   startGoogleLogin,
   takeSocialSession,
 } from "./google-login.js";
-import { canPlayer, grantAccess } from "./service.js";
+import { auth } from "./better-auth.js";
+import { grantAndCheckAppAccess } from "./house-player.js";
 
 const errorResponseSchema = z.object({
   error: z.string(),
@@ -53,10 +53,7 @@ authRoutes.get("/google/complete", async (c) => {
   const session = await takeSocialSession(c.req.raw.headers);
   if (!session) return c.json({ error: "invalid_oauth_state" }, 400);
 
-  if (resolved.app === "catCare" || resolved.app === "weather") {
-    await grantAccess(session.playerId, `${resolved.app}.access`);
-  }
-  if (!(await canPlayer(session.playerId, `${resolved.app}.access`))) {
+  if ((await grantAndCheckAppAccess(session.playerId, resolved.app)) === "forbidden_app") {
     return redirectWithCookies(redirectWithError(resolved.redirectUrl, "forbidden_app"), session.clearCookies);
   }
 
@@ -66,7 +63,7 @@ authRoutes.get("/google/complete", async (c) => {
   return redirectWithCookies(redirectUrl.toString(), session.clearCookies);
 });
 
-authRoutes.on(["GET", "POST"], "/better/*", (c) => betterAuthHandler(c.req.raw));
+authRoutes.get("/better/callback/google", (c) => auth.handler(c.req.raw));
 
 const exchangeRoute = createRoute({
   method: "post",

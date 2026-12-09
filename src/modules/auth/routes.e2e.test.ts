@@ -192,4 +192,18 @@ describe("auth routes (Google via Better Auth)", () => {
     const row = await findSessionRowByToken(sessionToken);
     expect((row?.expiresAt.getTime() ?? 0) - Date.now()).toBeGreaterThan(29 * 24 * 60 * 60 * 1000);
   });
+
+  it("does not expose Better Auth native routes other than the Google callback", async () => {
+    const paths = ["sign-in/email", "sign-in/social", "get-session", "sign-up/email", "change-password"];
+    for (const path of paths) {
+      for (const method of ["GET", "POST"]) {
+        const res = await app.request(`/api/v1/auth/better/${path}`, {
+          method,
+          headers: { "content-type": "application/json" },
+          body: method === "POST" ? JSON.stringify({ email: "a@example.com", password: "x", provider: "google" }) : undefined,
+        });
+        expect(res.status, `${method} ${path}`).toBe(404);
+      }
+    }
+  });
 });
