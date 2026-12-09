@@ -206,7 +206,7 @@ describe("auth routes (Google via Better Auth)", () => {
   });
 
   it("/me and /logout return 401 without or with an invalid token", async () => {
-    for (const headers of [{}, { authorization: "Bearer not-a-token" }]) {
+    for (const headers of [{} as Record<string, string>, { authorization: "Bearer not-a-token" }]) {
       expect((await app.request("/api/v1/auth/me", { headers })).status).toBe(401);
       expect((await app.request("/api/v1/auth/logout", { method: "POST", headers })).status).toBe(401);
     }
