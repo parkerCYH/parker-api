@@ -14,7 +14,8 @@ import type { AppDomainConfig } from "../modules/auth/index.js";
 export const env = createEnv({
   server: {
     DATABASE_URL: z.string().min(1),
-    JWT_SECRET: z.string().min(1),
+    BETTER_AUTH_SECRET: z.string().min(32),
+    BETTER_AUTH_URL: z.string().min(1),
     AUTH_APP_DOMAINS: z.string().transform((value, ctx) => {
       try {
         return JSON.parse(value) as Record<string, AppDomainConfig>;

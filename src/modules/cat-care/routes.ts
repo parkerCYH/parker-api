@@ -1,6 +1,6 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { canPlayer, verifyPlayerAccessToken } from "../auth/index.js";
+import { canPlayer, verifySessionToken } from "../auth/index.js";
 import { verifyEveCallback } from "../eve/index.js";
 import * as service from "./service.js";
 
@@ -271,12 +271,11 @@ async function authenticatePlayer(c: Context): Promise<AuthResult> {
     return { ok: false, status: 401, error: "unauthorized" };
   }
 
-  let playerId: string;
-  try {
-    playerId = (await verifyPlayerAccessToken(token)).playerId;
-  } catch {
+  const session = await verifySessionToken(token);
+  if (!session) {
     return { ok: false, status: 401, error: "unauthorized" };
   }
+  const playerId = session.playerId;
 
   if (!(await canPlayer(playerId, "catCare.access"))) {
     return { ok: false, status: 403, error: "forbidden" };

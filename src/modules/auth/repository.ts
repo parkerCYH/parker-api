@@ -1,11 +1,6 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull } from "drizzle-orm";
 import { db, type DbTransaction } from "../../shared/db.js";
-import { players, playerGrants, refreshTokens } from "./schema.js";
-
-export async function findPlayerByGoogleSub(googleSub: string) {
-  const [player] = await db.select().from(players).where(eq(players.googleSub, googleSub)).limit(1);
-  return player;
-}
+import { accounts, loginExchangeCodes, players, playerGrants, sessions } from "./schema.js";
 
 export async function findPlayerById(id: string) {
   const [player] = await db.select().from(players).where(eq(players.id, id)).limit(1);
@@ -17,33 +12,52 @@ export async function findPlayerByEmail(email: string) {
   return player;
 }
 
-export async function createPlayer(input: {
-  googleSub: string;
-  email: string;
-  name: string;
-  avatarUrl?: string;
-  passwordHash?: string;
-}) {
+export async function createPlayer(input: { email: string; name: string; avatarUrl?: string; emailVerified?: boolean }) {
   const [player] = await db.insert(players).values(input).returning();
   return player;
 }
 
-export async function insertRefreshToken(input: {
-  playerId: string;
-  tokenHash: string;
-  expiresAt: Date;
-}) {
-  const [row] = await db.insert(refreshTokens).values(input).returning();
+export async function findAccount(providerId: string, accountId: string) {
+  const [row] = await db
+    .select()
+    .from(accounts)
+    .where(and(eq(accounts.providerId, providerId), eq(accounts.accountId, accountId)))
+    .limit(1);
   return row;
 }
 
-export async function findValidRefreshToken(tokenHash: string) {
+export async function hasCredentialAccount(playerId: string): Promise<boolean> {
   const [row] = await db
-    .select()
-    .from(refreshTokens)
-    .where(and(eq(refreshTokens.tokenHash, tokenHash), isNull(refreshTokens.revokedAt)))
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(and(eq(accounts.userId, playerId), eq(accounts.providerId, "credential")))
     .limit(1);
+  return Boolean(row);
+}
+
+export async function insertLoginExchangeCode(input: { codeHash: string; playerId: string; expiresAt: Date }) {
+  await db
+    .insert(loginExchangeCodes)
+    .values({ codeHash: input.codeHash, userId: input.playerId, expiresAt: input.expiresAt });
+}
+
+export async function consumeLoginExchangeCode(codeHash: string, now: Date) {
+  const [row] = await db
+    .update(loginExchangeCodes)
+    .set({ usedAt: now })
+    .where(
+      and(
+        eq(loginExchangeCodes.codeHash, codeHash),
+        isNull(loginExchangeCodes.usedAt),
+        gt(loginExchangeCodes.expiresAt, now),
+      ),
+    )
+    .returning();
   return row;
+}
+
+export async function deleteSessionsByPlayerIdsInTx(tx: DbTransaction, ids: string[]): Promise<void> {
+  await tx.delete(sessions).where(inArray(sessions.userId, ids));
 }
 
 export async function hasGrant(playerId: string, rule: string): Promise<boolean> {
@@ -72,10 +86,6 @@ export async function listPlayerIdsWithGrant(rule: string): Promise<string[]> {
 
 export async function revokeAccess(playerId: string, rule: string): Promise<void> {
   await db.delete(playerGrants).where(and(eq(playerGrants.playerId, playerId), eq(playerGrants.rule, rule)));
-}
-
-export async function setPlayerPasswordHash(playerId: string, passwordHash: string): Promise<void> {
-  await db.update(players).set({ passwordHash, updatedAt: new Date() }).where(eq(players.id, playerId));
 }
 
 export async function listPlayersByIdsInTx(tx: DbTransaction, ids: string[]) {
