@@ -28,3 +28,4 @@ export type { AppDomainConfig } from "./app-domains.js";
 export { createLoginExchangeCode, createSessionToken, exchangeLoginCode } from "./login-exchange.js";
 export { revokeSessionToken, signInWithPassword } from "./credential-login.js";
 export { loginExchangeCodes, players, sessions } from "./schema.js";
+export { readBearerToken } from "./bearer-token.js";

@@ -1,6 +1,6 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { canPlayer, verifySessionToken } from "../auth/index.js";
+import { canPlayer, readBearerToken, verifySessionToken } from "../auth/index.js";
 import { verifyEveCallback } from "../eve/index.js";
 import * as service from "./service.js";
 
@@ -264,8 +264,7 @@ const updateCatBodySchema = z.object({
 // 再用 auth 的 canPlayer 檢查 catCare.access。回傳結果而非 Response——讓每個 handler
 // 自己用當下正確型別的 c.json() 產生回應,避免 zod-openapi 的 typed response 型別檢查衝突。
 async function authenticatePlayer(c: Context): Promise<AuthResult> {
-  const authHeader = c.req.header("authorization");
-  const token = authHeader?.startsWith("Bearer ") ? authHeader.slice("Bearer ".length) : undefined;
+  const token = readBearerToken(c.req.header("authorization"));
 
   if (!token) {
     return { ok: false, status: 401, error: "unauthorized" };

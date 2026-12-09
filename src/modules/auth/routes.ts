@@ -1,5 +1,6 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { resolveAppByName, resolveAppByReferer } from "./app-domains.js";
+import { readBearerToken } from "./bearer-token.js";
 import { createLoginExchangeCode, exchangeLoginCode } from "./login-exchange.js";
 import {
   GOOGLE_COMPLETE_PATH,
@@ -91,9 +92,6 @@ authRoutes.openapi(exchangeRoute, async (c) => {
   return c.json(exchanged, 200);
 });
 
-function readBearerToken(header: string | undefined): string | undefined {
-  return header?.startsWith("Bearer ") ? header.slice("Bearer ".length) : undefined;
-}
 
 const meResponseSchema = z.object({
   id: z.string().uuid(),

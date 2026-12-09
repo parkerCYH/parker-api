@@ -7,6 +7,7 @@ import {
   startGoogleLogin,
   takeSocialSession,
   verifySessionToken,
+  readBearerToken,
 } from "../auth/index.js";
 import {
   getCat,
@@ -55,8 +56,7 @@ type AuthResult = { ok: true; userId: string } | { ok: false; status: 401; error
 // Response,讓每個 handler 自己用當下正確型別的 c.json() 產生回應(同 cat-care 的做法,避免
 // zod-openapi 的 typed response 型別檢查衝突)。
 async function authenticateAdminCaller(c: Context): Promise<AuthResult> {
-  const authHeader = c.req.header("authorization");
-  const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice("Bearer ".length) : undefined;
+  const bearerToken = readBearerToken(c.req.header("authorization"));
 
   if (!bearerToken) {
     return { ok: false, status: 401, error: "unauthorized" };
