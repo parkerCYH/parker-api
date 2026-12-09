@@ -80,6 +80,19 @@ describe("0017 Better Auth migration", () => {
       [ids.both.player],
     );
 
+    await client.query(
+      `INSERT INTO admin.login_exchange_codes (id, code_hash, user_id, expires_at) VALUES (gen_random_uuid(), 'code-both-user', $1, now() + interval '1 hour')`,
+      [ids.both.user],
+    );
+    await client.query(
+      `INSERT INTO admin.refresh_tokens (id, user_id, token_hash, expires_at) VALUES (gen_random_uuid(), $1, 'admin-refresh-both-user', now() + interval '1 day')`,
+      [ids.both.user],
+    );
+    await client.query(
+      `INSERT INTO app_auth.refresh_tokens (id, player_id, token_hash, expires_at) VALUES (gen_random_uuid(), $1, 'player-refresh-both', now() + interval '1 day')`,
+      [ids.both.player],
+    );
+
     await runAll(readStatements(last));
   });
 

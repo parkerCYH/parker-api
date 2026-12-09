@@ -53,15 +53,15 @@ INSERT INTO "app_auth"."accounts" ("id", "user_id", "provider_id", "account_id",
 INSERT INTO "app_auth"."accounts" ("id", "user_id", "provider_id", "account_id", "created_at", "updated_at") SELECT gen_random_uuid(), m."new_id", 'google', u."google_sub", u."created_at", u."updated_at" FROM "admin"."users" u JOIN "user_id_map" m ON m."old_id" = u."id" WHERE u."google_sub" NOT LIKE 'house-player-%' ON CONFLICT ("provider_id", "account_id") DO NOTHING;--> statement-breakpoint
 INSERT INTO "app_auth"."accounts" ("id", "user_id", "provider_id", "account_id", "password", "created_at", "updated_at") SELECT gen_random_uuid(), p."id", 'credential', p."id"::text, p."password_hash", p."created_at", p."updated_at" FROM "app_auth"."players" p WHERE p."password_hash" IS NOT NULL;--> statement-breakpoint
 INSERT INTO "app_auth"."accounts" ("id", "user_id", "provider_id", "account_id", "password", "created_at", "updated_at") SELECT gen_random_uuid(), m."new_id", 'credential', m."new_id"::text, u."password_hash", u."created_at", u."updated_at" FROM "admin"."users" u JOIN "user_id_map" m ON m."old_id" = u."id" WHERE u."password_hash" IS NOT NULL ON CONFLICT ("provider_id", "account_id") DO NOTHING;--> statement-breakpoint
+DROP TABLE "admin"."login_exchange_codes" CASCADE;--> statement-breakpoint
+DROP TABLE "admin"."refresh_tokens" CASCADE;--> statement-breakpoint
+DROP TABLE "app_auth"."refresh_tokens" CASCADE;--> statement-breakpoint
 ALTER TABLE "admin"."users" DROP CONSTRAINT "users_approved_by_users_id_fk";--> statement-breakpoint
 ALTER TABLE "admin"."invite_whitelist" DROP CONSTRAINT "invite_whitelist_created_by_users_id_fk";--> statement-breakpoint
 UPDATE "admin"."invite_whitelist" w SET "created_by" = m."new_id" FROM "user_id_map" m WHERE m."old_id" = w."created_by";--> statement-breakpoint
 UPDATE "admin"."users" u SET "approved_by" = m."new_id" FROM "user_id_map" m WHERE m."old_id" = u."approved_by";--> statement-breakpoint
 UPDATE "admin"."users" u SET "id" = m."new_id" FROM "user_id_map" m WHERE m."old_id" = u."id";--> statement-breakpoint
 DROP TABLE "user_id_map";--> statement-breakpoint
-DROP TABLE "admin"."login_exchange_codes" CASCADE;--> statement-breakpoint
-DROP TABLE "admin"."refresh_tokens" CASCADE;--> statement-breakpoint
-DROP TABLE "app_auth"."refresh_tokens" CASCADE;--> statement-breakpoint
 ALTER TABLE "admin"."users" DROP CONSTRAINT "users_google_sub_unique";--> statement-breakpoint
 ALTER TABLE "admin"."users" DROP CONSTRAINT "users_email_unique";--> statement-breakpoint
 ALTER TABLE "app_auth"."players" DROP CONSTRAINT "players_google_sub_unique";--> statement-breakpoint
