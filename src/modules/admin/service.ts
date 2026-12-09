@@ -156,3 +156,8 @@ export async function exchangeAdminLoginCode(code: string) {
   if (!user) return undefined;
   return { sessionToken: exchanged.sessionToken, user: toPublicUser(user) };
 }
+
+export async function getAdminUser(userId: string) {
+  const user = await repo.findUserById(userId);
+  return user ? toPublicUser(user) : undefined;
+}

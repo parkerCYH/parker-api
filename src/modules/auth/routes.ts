@@ -10,7 +10,8 @@ import {
   startGoogleLogin,
   takeSocialSession,
 } from "./google-login.js";
-import { auth } from "./better-auth.js";
+import { auth, revokeCurrentSession, verifySessionToken } from "./better-auth.js";
+import { getPlayerProfile } from "./service.js";
 import { grantAndCheckAppAccess } from "./house-player.js";
 
 const errorResponseSchema = z.object({
@@ -88,4 +89,57 @@ authRoutes.openapi(exchangeRoute, async (c) => {
   const exchanged = await exchangeLoginCode(code);
   if (!exchanged) return c.json({ error: "invalid_exchange_code" }, 400);
   return c.json(exchanged, 200);
+});
+
+function readBearerToken(header: string | undefined): string | undefined {
+  return header?.startsWith("Bearer ") ? header.slice("Bearer ".length) : undefined;
+}
+
+const meResponseSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string(),
+  name: z.string(),
+  avatarUrl: z.string().nullable(),
+});
+
+const logoutRoute = createRoute({
+  method: "post",
+  path: "/logout",
+  tags: ["auth"],
+  summary: "Revoke the session behind the bearer token",
+  responses: {
+    204: { description: "Session revoked" },
+    401: {
+      description: "Missing, invalid, or already revoked token",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+  },
+});
+
+authRoutes.openapi(logoutRoute, async (c) => {
+  const token = readBearerToken(c.req.header("authorization"));
+  if (!token || !(await revokeCurrentSession(token))) return c.json({ error: "unauthorized" }, 401);
+  return c.body(null, 204);
+});
+
+const meRoute = createRoute({
+  method: "get",
+  path: "/me",
+  tags: ["auth"],
+  summary: "Return the Player behind the bearer token",
+  responses: {
+    200: { description: "Current Player", content: { "application/json": { schema: meResponseSchema } } },
+    401: {
+      description: "Missing, invalid, or already revoked token",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+  },
+});
+
+authRoutes.openapi(meRoute, async (c) => {
+  const token = readBearerToken(c.req.header("authorization"));
+  const session = token ? await verifySessionToken(token) : undefined;
+  const player = session ? await getPlayerProfile(session.playerId) : undefined;
+  if (!player) return c.json({ error: "unauthorized" }, 401);
+  return c.json(player, 200);
 });

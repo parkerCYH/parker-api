@@ -37,6 +37,7 @@ import {
   canUser,
   canViewUsers,
   exchangeAdminLoginCode,
+  getAdminUser,
   applyOrLogin,
   listUsers,
   listWhitelist,
@@ -169,6 +170,32 @@ adminRoutes.openapi(loginExchangeRoute, async (c) => {
   const session = await exchangeAdminLoginCode(code);
   if (!session) return c.json({ error: "invalid_exchange_code" }, 400);
   return c.json(session, 200);
+});
+
+const meRoute = createRoute({
+  method: "get",
+  path: "/me",
+  tags: ["admin"],
+  summary: "Return the approved User behind the bearer token (same shape as login/exchange user)",
+  responses: {
+    200: { description: "Current User", content: { "application/json": { schema: userSchema } } },
+    401: {
+      description: "Missing, invalid, or already revoked token",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+    403: {
+      description: "Account is not an approved User",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+  },
+});
+
+adminRoutes.openapi(meRoute, async (c) => {
+  const auth = await authenticateAdminCaller(c);
+  if (!auth.ok) return c.json({ error: auth.error }, auth.status);
+  const user = await getAdminUser(auth.userId);
+  if (!user || user.status !== "approved") return c.json({ error: "forbidden" }, 403);
+  return c.json(user, 200);
 });
 
 const approveRoute = createRoute({

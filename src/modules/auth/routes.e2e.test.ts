@@ -184,6 +184,34 @@ describe("auth routes (Google via Better Auth)", () => {
     expect(await verifySessionToken(second.sessionToken)).toBeUndefined();
   });
 
+  it("POST /logout revokes only the given session; /me returns the Player and 401s afterwards", async () => {
+    const first = await loginToToken();
+    const second = await loginToToken();
+    const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+
+    const me = await app.request("/api/v1/auth/me", { headers: bearer(first.sessionToken) });
+    expect(me.status).toBe(200);
+    expect(await me.json()).toEqual({
+      id: first.playerId,
+      email: currentProfile.email,
+      name: currentProfile.name,
+      avatarUrl: currentProfile.picture,
+    });
+
+    const out = await app.request("/api/v1/auth/logout", { method: "POST", headers: bearer(first.sessionToken) });
+    expect(out.status).toBe(204);
+    expect((await app.request("/api/v1/auth/me", { headers: bearer(first.sessionToken) })).status).toBe(401);
+    expect((await app.request("/api/v1/auth/logout", { method: "POST", headers: bearer(first.sessionToken) })).status).toBe(401);
+    expect((await app.request("/api/v1/auth/me", { headers: bearer(second.sessionToken) })).status).toBe(200);
+  });
+
+  it("/me and /logout return 401 without or with an invalid token", async () => {
+    for (const headers of [{}, { authorization: "Bearer not-a-token" }]) {
+      expect((await app.request("/api/v1/auth/me", { headers })).status).toBe(401);
+      expect((await app.request("/api/v1/auth/logout", { method: "POST", headers })).status).toBe(401);
+    }
+  });
+
   it("extends a session that is used after the update age", async () => {
     const { sessionToken } = await loginToToken();
     const before = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);

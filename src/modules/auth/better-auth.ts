@@ -43,3 +43,10 @@ export async function verifySessionToken(token: string): Promise<{ playerId: str
   if (!result) return undefined;
   return { playerId: result.user.id, sessionId: result.session.id };
 }
+
+export async function revokeCurrentSession(token: string): Promise<boolean> {
+  const session = await verifySessionToken(token);
+  if (!session) return false;
+  await auth.api.signOut({ headers: new Headers({ authorization: `Bearer ${token}` }) });
+  return true;
+}
