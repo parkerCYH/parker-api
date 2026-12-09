@@ -149,14 +149,6 @@ function recognize(token: string, catId: string) {
   });
 }
 
-function sendCallback(jobId: string, key: string | null = FAKE_CALLBACK_KEY) {
-  return app.request(`/api/v1/cat-care/eve-callback/bloodwork-recognition/${jobId}`, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...(key ? { "x-eve-to-parker-key": key } : {}) },
-    body: JSON.stringify({ status: "success", data: DOUBLE_BLOODWORK_VALUES }),
-  });
-}
-
 async function ownCounts(catId: string, playerId: string) {
   return { ...(await countCatCareActivity(catId, playerId)), jobs: pendingBloodworkJobCount() };
 }

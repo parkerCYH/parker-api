@@ -4,7 +4,6 @@ import app from "../../app.js";
 import { env } from "../../shared/env.js";
 import { createRole } from "../rbac/index.js";
 import { updateUserRole } from "./repository.js";
-import { canUser } from "./service.js";
 import {
   OWNER_PROFILE,
   PendingResponse,
