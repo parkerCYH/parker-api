@@ -1,5 +1,5 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
-import { resolveAppByReferer } from "./app-domains.js";
+import { resolveAppByName, resolveAppByReferer } from "./app-domains.js";
 import { createLoginExchangeCode, exchangeLoginCode } from "./login-exchange.js";
 import {
   betterAuthHandler,
@@ -11,7 +11,6 @@ import {
   startGoogleLogin,
   takeSocialSession,
 } from "./google-login.js";
-import { resolveAppByName } from "./app-domains.js";
 import { canPlayer, grantAccess } from "./service.js";
 
 const errorResponseSchema = z.object({
