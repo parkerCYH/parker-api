@@ -92,7 +92,6 @@ authRoutes.openapi(exchangeRoute, async (c) => {
   return c.json(exchanged, 200);
 });
 
-
 const meResponseSchema = z.object({
   id: z.string().uuid(),
   email: z.string(),
