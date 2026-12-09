@@ -7,7 +7,7 @@ import { cleanupHouseUserRows, findUserRowsByEmail } from "../admin/testing.js";
 import { cleanupCatCareRows, findCatIdsOfPlayers } from "../cat-care/testing.js";
 import { deleteRole, findRoleByName } from "../rbac/index.js";
 import { createPlayer } from "./repository.js";
-import { deletePlayerRowsById, findCredentialPassword, findPlayerRowById, findPlayerRowsByEmail } from "./testing.js";
+import { deletePlayerRowsById, findCredentialPassword, listSessionIdsOfPlayers, findPlayerRowById, findPlayerRowsByEmail } from "./testing.js";
 
 const CAT_CARE_REFERER = "http://test.cat-care.local/login";
 const OTHER_APP_REFERER = "http://test.other-app.local/login";
@@ -116,6 +116,21 @@ describe("House Player login", () => {
     const res = await login(player.email, player.password, OTHER_APP_REFERER);
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: "forbidden_app", playerId: player.playerId });
+  });
+
+  it("leaves no session behind when the login rule blocks the Player", async () => {
+    const player = await createHousePlayer();
+    const res = await login(player.email, player.password, OTHER_APP_REFERER);
+    expect(res.status).toBe(403);
+    expect(await listSessionIdsOfPlayers([player.playerId])).toEqual([]);
+  });
+
+  it("invalidates the session token once the Player is deleted", async () => {
+    const player = await createHousePlayer();
+    const session = await loginToken(player);
+    expect((await api("/cats", session.sessionToken)).status).toBe(200);
+    await deletePlayerRowsById([player.playerId]);
+    expect((await api("/cats", session.sessionToken)).status).toBe(401);
   });
 
   it("rejects an unknown Referer", async () => {

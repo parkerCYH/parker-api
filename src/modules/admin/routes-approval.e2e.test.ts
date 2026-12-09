@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import app from "../../app.js";
 import { env } from "../../shared/env.js";
 import { canUser } from "./service.js";
+import { listSessionIdsOfUsers } from "./testing.js";
 import {
   OWNER_PROFILE,
   APPLICANT_PROFILE,
@@ -231,6 +232,36 @@ describe("admin routes approval", () => {
     const rejectedRes = await app.request("/api/v1/admin/users?status=rejected", { headers: authHeader });
     const rejectedList = (await rejectedRes.json()) as Array<{ id: string }>;
     expect(rejectedList.some((u) => u.id === applicantLogin.userId)).toBe(true);
+  });
+
+  it("leaves no session behind for a pending or rejected applicant", async () => {
+    const superAdmin = await loginWithRole(
+      {
+        sub: `google-superadmin-nosession-${randomUUID()}`,
+        email: `superadmin-nosession-${randomUUID()}@example.com`,
+        name: "SuperAdmin for no-session test",
+        picture: "https://example.com/avatar.png",
+      },
+      "SuperAdmin",
+    );
+    const applicant = {
+      sub: `google-nosession-${randomUUID()}`,
+      email: `nosession-${randomUUID()}@example.com`,
+      name: "No Session Applicant",
+      picture: "https://example.com/avatar.png",
+    };
+    const pending = (await (await loginAs(applicant)).json()) as PendingResponse;
+    expect(await listSessionIdsOfUsers([pending.userId])).toEqual([]);
+
+    const rejectRes = await app.request(`/api/v1/admin/users/${pending.userId}/reject`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${superAdmin.accessToken}` },
+    });
+    expect(rejectRes.status).toBe(200);
+
+    const again = await loginAs(applicant);
+    expect(again.status).not.toBe(200);
+    expect(await listSessionIdsOfUsers([pending.userId])).toEqual([]);
   });
 
   it("lets a SuperAdmin adjust an already-approved User's Role via PATCH", async () => {
