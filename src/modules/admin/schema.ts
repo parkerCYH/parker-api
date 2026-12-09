@@ -8,19 +8,10 @@ export const adminSchema = pgSchema("admin");
 // 不解析跨 module 的相對路徑匯入,所以不用 Drizzle 的 .references() 匯入 rbac/schema.ts,
 // 實際的跨 schema FK constraint 手動加在 migration SQL 裡。
 export const users = adminSchema.table("users", {
-  id: uuid("id")
-    .primaryKey()
-    .$defaultFn(() => randomUUID()),
-  googleSub: text("google_sub").notNull().unique(),
-  email: text("email").notNull().unique(),
-  name: text("name").notNull(),
-  avatarUrl: text("avatar_url"),
-  passwordHash: text("password_hash"),
+  id: uuid("id").primaryKey(),
   roleId: uuid("role_id"),
   approvedBy: uuid("approved_by").references((): AnyPgColumn => users.id),
   approvedAt: timestamp("approved_at", { withTimezone: true }),
-  // 三態(ticket #19):role_id 有值 = 已核准;role_id 空 + rejected_at 空 = 待審核;
-  // role_id 空 + rejected_at 有值 = 已拒絕。
   rejectedAt: timestamp("rejected_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -38,34 +29,5 @@ export const inviteWhitelist = adminSchema.table("invite_whitelist", {
   createdBy: uuid("created_by")
     .notNull()
     .references(() => users.id),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
-
-// 一次性登入 exchange code(ADR-0008):User 核准登入後,callback 不直接把 token 帶在導回
-// Admin Dashboard 的網址上,而是先發一組短效、單次使用的 code,由 Admin Dashboard 的後端
-// 拿去換真正的 token(伺服器對伺服器,不會出現在瀏覽器網址列/歷史紀錄/log)。
-export const loginExchangeCodes = adminSchema.table("login_exchange_codes", {
-  id: uuid("id")
-    .primaryKey()
-    .$defaultFn(() => randomUUID()),
-  codeHash: text("code_hash").notNull(),
-  userId: uuid("user_id")
-    .notNull()
-    .references(() => users.id, { onDelete: "cascade" }),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  usedAt: timestamp("used_at", { withTimezone: true }),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
-
-export const refreshTokens = adminSchema.table("refresh_tokens", {
-  id: uuid("id")
-    .primaryKey()
-    .$defaultFn(() => randomUUID()),
-  userId: uuid("user_id")
-    .notNull()
-    .references(() => users.id, { onDelete: "cascade" }),
-  tokenHash: text("token_hash").notNull(),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  revokedAt: timestamp("revoked_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
