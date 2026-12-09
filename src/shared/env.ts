@@ -7,7 +7,7 @@ import type { AppDomainConfig } from "../modules/auth/index.js";
 // parker-api-env-loading/spec.md)。改用 createEnv() 在啟動時一次驗證,缺漏或格式錯誤直接讓
 // 進程無法啟動。
 //
-// DATABASE_URL、JWT_SECRET、AUTH_APP_DOMAINS 是「少了就無法正確運作」的必要變數,改成 required。
+// DATABASE_URL、BETTER_AUTH_SECRET、AUTH_APP_DOMAINS 是「少了就無法正確運作」的必要變數,改成 required。
 // 其餘變數(Google OAuth 相關、ADMIN_DASHBOARD_URL、SUPER_ADMIN_EMAILS)在系統生命週期的某些
 // 階段本來就合法留空(例如還沒申請 Google OAuth client、還沒有需要 bootstrap 的 SuperAdmin),
 // 維持原本 `?? ""` 的寬鬆語意,只是集中定義、給型別。

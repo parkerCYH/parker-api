@@ -16,7 +16,8 @@ export default defineConfig({
     poolOptions: { forks: { minForks: 1, maxForks: 4 } },
     env: {
       DATABASE_URL: databaseUrl,
-      JWT_SECRET: process.env.JWT_SECRET ?? "test-jwt-secret",
+      BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET ?? "test-better-auth-secret-0123456789abcdef",
+      BETTER_AUTH_URL: process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
       GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID ?? "test-google-client-id",
       GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET ?? "test-google-client-secret",
       GOOGLE_REDIRECT_URI:
