@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
-import { extractState } from "../../shared/google-login-stub.e2e.helpers.js";
+import { runGoogleLogin } from "../../shared/google-login-stub.e2e.helpers.js";
+import { verifySessionToken } from "../auth/index.js";
 import { env } from "../../shared/env.js";
 import { expireLoginExchangeCode } from "./testing.js";
 import {
@@ -48,14 +49,7 @@ describe("admin routes login-exchange", () => {
     setCurrentProfile(profile);
     stubGoogleFetch();
 
-    const startRes = await app.request("/api/v1/admin/login/google");
-    const cookie = startRes.headers.get("set-cookie") ?? "";
-    const state = extractState(startRes.headers.get("location") ?? "");
-
-    const callbackRes = await app.request(
-      `/api/v1/admin/login/google/callback?code=fake-code&state=${state}`,
-      { headers: { cookie } },
-    );
+    const callbackRes = (await runGoogleLogin((path, init) => app.request(path, init), { startPath: "/api/v1/admin/login/google" })).complete as Response;
     expect(callbackRes.status).toBe(302);
 
     const location = callbackRes.headers.get("location") ?? "";
@@ -71,12 +65,12 @@ describe("admin routes login-exchange", () => {
     });
     expect(exchangeRes.status).toBe(200);
     const session = (await exchangeRes.json()) as {
-      accessToken: string;
-      refreshToken: string;
+      sessionToken: string;
       user: { email: string };
     };
-    expect(session.accessToken).toEqual(expect.any(String));
-    expect(session.refreshToken).toEqual(expect.any(String));
+    expect(session.sessionToken).toEqual(expect.any(String));
+    expect(await verifySessionToken(session.sessionToken)).toBeDefined();
+    expect(location).not.toContain(session.sessionToken);
     expect(session.user.email).toBe(profile.email);
 
     mutableEnv.SUPER_ADMIN_EMAILS = OWNER_PROFILE.email;
@@ -93,14 +87,7 @@ describe("admin routes login-exchange", () => {
     setCurrentProfile(profile);
     stubGoogleFetch();
 
-    const startRes = await app.request("/api/v1/admin/login/google");
-    const cookie = startRes.headers.get("set-cookie") ?? "";
-    const state = extractState(startRes.headers.get("location") ?? "");
-
-    const callbackRes = await app.request(
-      `/api/v1/admin/login/google/callback?code=fake-code&state=${state}`,
-      { headers: { cookie } },
-    );
+    const callbackRes = (await runGoogleLogin((path, init) => app.request(path, init), { startPath: "/api/v1/admin/login/google" })).complete as Response;
     expect(callbackRes.status).toBe(302);
 
     const location = callbackRes.headers.get("location") ?? "";
@@ -117,13 +104,7 @@ describe("admin routes login-exchange", () => {
     setCurrentProfile(OWNER_PROFILE);
     stubGoogleFetch();
 
-    const startRes = await app.request("/api/v1/admin/login/google");
-    const cookie = startRes.headers.get("set-cookie") ?? "";
-    const state = extractState(startRes.headers.get("location") ?? "");
-    const callbackRes = await app.request(
-      `/api/v1/admin/login/google/callback?code=fake-code&state=${state}`,
-      { headers: { cookie } },
-    );
+    const callbackRes = (await runGoogleLogin((path, init) => app.request(path, init), { startPath: "/api/v1/admin/login/google" })).complete as Response;
     const { code } = parseAdminCallbackRedirect(callbackRes.headers.get("location") ?? "");
 
     const firstExchange = await app.request("/api/v1/admin/login/exchange", {
@@ -155,13 +136,7 @@ describe("admin routes login-exchange", () => {
     setCurrentProfile(profile);
     stubGoogleFetch();
 
-    const startRes = await app.request("/api/v1/admin/login/google");
-    const cookie = startRes.headers.get("set-cookie") ?? "";
-    const state = extractState(startRes.headers.get("location") ?? "");
-    const callbackRes = await app.request(
-      `/api/v1/admin/login/google/callback?code=fake-code&state=${state}`,
-      { headers: { cookie } },
-    );
+    const callbackRes = (await runGoogleLogin((path, init) => app.request(path, init), { startPath: "/api/v1/admin/login/google" })).complete as Response;
     const { code } = parseAdminCallbackRedirect(callbackRes.headers.get("location") ?? "");
 
     await expireLoginExchangeCode(code ?? "");

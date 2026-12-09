@@ -7,7 +7,7 @@ import { cleanupHouseUserRows, findUserRowsByEmail } from "../admin/testing.js";
 import { cleanupCatCareRows, findCatIdsOfPlayers } from "../cat-care/testing.js";
 import { deleteRole, findRoleByName } from "../rbac/index.js";
 import { createPlayer } from "./repository.js";
-import { deletePlayerRowsById, findPlayerRowById, findPlayerRowsByEmail } from "./testing.js";
+import { deletePlayerRowsById, findCredentialPassword, findPlayerRowById, findPlayerRowsByEmail } from "./testing.js";
 
 const CAT_CARE_REFERER = "http://test.cat-care.local/login";
 const OTHER_APP_REFERER = "http://test.other-app.local/login";
@@ -67,7 +67,7 @@ function login(email: string, password: string, referer = CAT_CARE_REFERER) {
 async function loginToken(player: Created) {
   const res = await login(player.email, player.password);
   expect(res.status).toBe(200);
-  return (await res.json()) as { playerId: string; accessToken: string; refreshToken: string };
+  return (await res.json()) as { playerId: string; sessionToken: string };
 }
 
 function api(path: string, token: string, init: { method?: string; body?: unknown } = {}) {
@@ -79,22 +79,13 @@ function api(path: string, token: string, init: { method?: string; body?: unknow
 }
 
 describe("House Player login", () => {
-  it("logs in and the token works on cat-care API, refresh works too", async () => {
+  it("logs in and the token works on cat-care API", async () => {
     const player = await createHousePlayer();
     const session = await loginToken(player);
     expect(session.playerId).toBe(player.playerId);
 
-    const catsRes = await api("/cats", session.accessToken);
+    const catsRes = await api("/cats", session.sessionToken);
     expect(catsRes.status).toBe(200);
-
-    const refreshRes = await app.request("/api/v1/auth/refresh", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ refreshToken: session.refreshToken }),
-    });
-    expect(refreshRes.status).toBe(200);
-    const refreshed = (await refreshRes.json()) as { accessToken: string };
-    expect((await api("/cats", refreshed.accessToken)).status).toBe(200);
   });
 
   it("returns the same error for wrong password and unknown email", async () => {
@@ -110,7 +101,6 @@ describe("House Player login", () => {
     const googleOnlyEmail = `google-only-${randomUUID()}@example.com`;
     createdPlayerEmails.add(googleOnlyEmail);
     const googleOnly = await createPlayer({
-      googleSub: `google-only-${randomUUID()}`,
       email: googleOnlyEmail,
       name: "Google Only",
     });
@@ -181,11 +171,11 @@ describe("password storage and responses", () => {
     expect(loginText).not.toContain("scrypt$");
     expect(loginText).not.toContain(player.password);
 
-    const row = (await findPlayerRowById(player.playerId))!;
-    expect(row.passwordHash).toMatch(/^scrypt\$/);
-    expect(row.passwordHash).not.toContain(player.password);
+    const stored = (await findCredentialPassword(player.playerId))!;
+    expect(stored).toMatch(/^scrypt\$/);
+    expect(stored).not.toContain(player.password);
 
-    const token = JSON.parse(loginText).accessToken as string;
+    const token = JSON.parse(loginText).sessionToken as string;
     const catRes = await api("/cats", token, { method: "POST", body: { name: "Hash Cat" } });
     const cat = (await catRes.json()) as { id: string };
     const membersText = await (await api(`/cats/${cat.id}/players`, token)).text();

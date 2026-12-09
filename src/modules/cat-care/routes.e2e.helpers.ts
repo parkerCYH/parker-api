@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import app from "../../app.js";
-import { extractState, stubGoogleFetch as stubGoogleFetchWith } from "../../shared/google-login-stub.e2e.helpers.js";
-import { grantAccess, verifyPlayerAccessToken } from "../auth/index.js";
-import { deletePlayerRowsById } from "../auth/testing.js";
+import { runGoogleLogin, stubGoogleFetch as stubGoogleFetchWith } from "../../shared/google-login-stub.e2e.helpers.js";
+import { grantAccess, verifySessionToken } from "../auth/index.js";
+import { deletePlayerRowsById, findPlayerRowsByEmail } from "../auth/testing.js";
 import { cleanupCatCareRows, findCatIdsOfPlayers } from "./testing.js";
 
 export const CAT_CARE_REFERER = "http://test.cat-care.local/login";
@@ -30,7 +30,9 @@ const extraPlayerIds = new Set<string>();
 
 async function trackPlayer(accessToken: string, shared: boolean) {
   if (!accessToken) return;
-  const { playerId } = await verifyPlayerAccessToken(accessToken);
+  const session = await verifySessionToken(accessToken);
+  if (!session) return;
+  const { playerId } = session;
   (shared ? sharedPlayerIds : extraPlayerIds).add(playerId);
 }
 
@@ -66,45 +68,42 @@ export function stubGoogleFetch() {
   stubGoogleFetchWith(() => currentProfile);
 }
 
-export interface ForbiddenLoginResponse {
-  error: string;
-  playerId: string;
-}
-
 export async function attemptLogin(referer: string) {
   stubGoogleFetch();
-
-  const startRes = await app.request("/api/v1/auth/google", { headers: { referer } });
-  const cookie = startRes.headers.get("set-cookie") ?? "";
-  const state = extractState(startRes.headers.get("location") ?? "");
-
-  return app.request(`/api/v1/auth/google/callback?code=fake-code&state=${state}`, {
-    headers: { cookie },
+  const result = await runGoogleLogin((path, init) => app.request(path, init), {
+    startPath: "/api/v1/auth/google",
+    referer,
   });
+  const target = new URL(result.complete?.headers.get("location") ?? "");
+  const error = target.searchParams.get("error");
+  if (error) return { error, accessToken: "" };
+  const exchange = await app.request("/api/v1/auth/exchange", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code: target.searchParams.get("code") ?? "" }),
+  });
+  const body = (await exchange.json()) as { sessionToken?: string };
+  return { error: "", accessToken: body.sessionToken ?? "" };
 }
+
 export async function loginPlayer(profile: typeof AUTHORIZED_PROFILE, referer: string, rule: string) {
   currentProfile = profile;
+  const shared = SHARED_PROFILES.has(profile.email);
 
   const first = await attemptLogin(referer);
-
-  if (first.status !== 403) {
-    const location = first.headers.get("location") ?? "";
-    const params = new URL(location).searchParams;
-    const accessToken = params.get("accessToken") ?? "";
-    await trackPlayer(accessToken, SHARED_PROFILES.has(profile.email));
-    return { accessToken, playerId: "" };
+  if (!first.error) {
+    await trackPlayer(first.accessToken, shared);
+    return { accessToken: first.accessToken, playerId: "" };
   }
 
-  const { playerId } = (await first.json()) as ForbiddenLoginResponse;
+  const [player] = await findPlayerRowsByEmail(profile.email);
+  const playerId = player.id;
+  (shared ? sharedPlayerIds : extraPlayerIds).add(playerId);
   await grantAccess(playerId, rule);
 
-  const res = await attemptLogin(referer);
-  const location = res.headers.get("location") ?? "";
-  const params = new URL(location).searchParams;
-  const accessToken = params.get("accessToken") ?? "";
-  await trackPlayer(accessToken, SHARED_PROFILES.has(profile.email));
-
-  return { accessToken, playerId };
+  const second = await attemptLogin(referer);
+  await trackPlayer(second.accessToken, shared);
+  return { accessToken: second.accessToken, playerId };
 }
 
 export interface CatResponse {

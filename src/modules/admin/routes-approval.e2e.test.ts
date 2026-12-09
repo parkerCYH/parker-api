@@ -140,20 +140,6 @@ describe("admin routes approval", () => {
     expect(res.status).toBe(403);
   });
 
-  it("issues a new access token via refresh", async () => {
-    const login = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
-
-    const res = await app.request("/api/v1/admin/refresh", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ refreshToken: login.refreshToken }),
-    });
-
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { accessToken: string };
-    expect(body.accessToken).toEqual(expect.any(String));
-  });
-
   it("SuperAdmin no longer bypasses rules it wasn't explicitly given (ADR-0007)", async () => {
     const superAdminProfile = {
       sub: `google-superadmin2-${randomUUID()}`,

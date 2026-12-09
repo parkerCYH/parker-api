@@ -24,7 +24,7 @@ import {
   insertProbeUser,
   insertWhitelistRow,
   listLoginCodeIdsOfUsers,
-  listRefreshTokenIdsOfUsers,
+  listSessionIdsOfUsers,
   listWhitelistEmailsIn,
   setUserRoleRow,
   snapshotUserRows,
@@ -87,7 +87,7 @@ async function snapshot(userIds: string[], roleIds: string[], emails: string[]) 
   const roles = (await listRoles()).filter((role) => roleIds.includes(role.id)).map((role) => role.id);
   return {
     users: await snapshotUserRows(userIds),
-    refresh: await listRefreshTokenIdsOfUsers(userIds),
+    refresh: await listSessionIdsOfUsers(userIds),
     codes: await listLoginCodeIdsOfUsers(userIds),
     whitelist: await listWhitelistEmailsIn(emails),
     roles: roles.sort(),
@@ -197,27 +197,17 @@ describe("House Player User delete: removal", () => {
 });
 
 describe("House Player User delete: rejections", () => {
-  async function insertUser(googleSub: string, email: string) {
-    const id = await insertProbeUser(googleSub, email);
+  async function insertUser(email: string) {
+    const id = await insertProbeUser(email);
     createdUserIds.push(id);
     return id;
   }
 
   it.each([
-    ["ordinary User", () => insertUser(`google-${randomUUID()}`, `ordinary-${randomUUID()}@example.com`), "not_house_player"],
-    [
-      "User whose google_sub alone matches the House Player format",
-      () => insertUser(`house-player-user-${randomUUID()}`, `ordinary-${randomUUID()}@example.com`),
-      "not_house_player",
-    ],
-    [
-      "User whose email alone matches the House Player format",
-      () => insertUser(`google-${randomUUID()}`, `house-player-user-${randomUUID()}@test.parker.local`),
-      "not_house_player",
-    ],
+    ["ordinary User", () => insertUser(`ordinary-${randomUUID()}@example.com`), "not_house_player"],
     [
       "fixed-format User",
-      () => insertUser(`house-player-user-fixed-${randomUUID()}`, `fixed-${randomUUID()}@test.parker.local`),
+      () => insertUser(`fixed-${randomUUID()}@test.parker.local`),
       "fixed_account",
     ],
     ["unknown id", async () => randomUUID(), "not_found"],

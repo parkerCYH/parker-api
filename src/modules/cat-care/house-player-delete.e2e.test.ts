@@ -21,7 +21,7 @@ import {
   insertProbePlayer,
   listGrantRowsOfPlayers,
   listPlayerIds,
-  listRefreshTokenIdsOfPlayers,
+  listSessionIdsOfPlayers,
 } from "../auth/testing.js";
 import { findUserRowsByEmail } from "../admin/testing.js";
 import { findRoleByName, listRulesForRole } from "../rbac/index.js";
@@ -73,8 +73,8 @@ async function fixedState(): Promise<string> {
   return JSON.stringify([player, user, role, grants, rules, memberships]);
 }
 
-async function insertRawPlayer(googleSub: string, email: string): Promise<string> {
-  const id = await insertProbePlayer(googleSub, email);
+async function insertRawPlayer(email: string): Promise<string> {
+  const id = await insertProbePlayer(email);
   createdPlayerIds.push(id);
   return id;
 }
@@ -99,8 +99,8 @@ async function createHousePlayer(): Promise<HousePlayer> {
     headers: { "content-type": "application/json", referer: CAT_CARE_REFERER },
     body: JSON.stringify({ email: created.email, password: created.password }),
   });
-  const session = (await login.json()) as { accessToken: string };
-  return { ...created, token: session.accessToken };
+  const session = (await login.json()) as { sessionToken: string };
+  return { ...created, token: session.sessionToken };
 }
 
 async function createCat(player: HousePlayer): Promise<string> {
@@ -124,7 +124,7 @@ async function fillCat(catId: string, playerId: string): Promise<CatData> {
 async function snapshot(playerIds: string[], catIds: string[]) {
   return {
     players: await listPlayerIds(playerIds),
-    refresh: await listRefreshTokenIdsOfPlayers(playerIds),
+    refresh: await listSessionIdsOfPlayers(playerIds),
     grants: (await listGrantRowsOfPlayers(playerIds)).map((row) => row.id).sort(),
     ...(await snapshotCatCareRows(playerIds, catIds)),
   };
@@ -350,28 +350,16 @@ describe("House Player delete: advice on a cat the Player left", () => {
 });
 
 describe("House Player delete: rejected identities", () => {
-  const validPlayerSub = () => `house-player-${randomUUID()}`;
-  const validPlayerEmail = () => `house-player-${randomUUID()}@test.parker.local`;
 
   it.each([
     [
       "ordinary Player",
-      () => insertRawPlayer(`google-${randomUUID()}`, `ordinary-${randomUUID()}@example.com`),
-      "not_house_player",
-    ],
-    [
-      "Player whose google_sub alone matches the House Player format",
-      () => insertRawPlayer(validPlayerSub(), `ordinary-${randomUUID()}@example.com`),
-      "not_house_player",
-    ],
-    [
-      "Player whose email alone matches the House Player format",
-      () => insertRawPlayer(`google-${randomUUID()}`, validPlayerEmail()),
+      () => insertRawPlayer(`ordinary-${randomUUID()}@example.com`),
       "not_house_player",
     ],
     [
       "fixed-format Player",
-      () => insertRawPlayer(`house-player-fixed-${randomUUID()}`, `fixed-${randomUUID()}@test.parker.local`),
+      () => insertRawPlayer(`fixed-${randomUUID()}@test.parker.local`),
       "fixed_account",
     ],
     ["unknown id", async () => randomUUID(), "not_found"],

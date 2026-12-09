@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import app from "../../app.js";
-import { extractState, stubGoogleFetch as stubGoogleFetchWith } from "../../shared/google-login-stub.e2e.helpers.js";
-import { verifyPlayerAccessToken } from "../auth/index.js";
+import { runGoogleLogin, stubGoogleFetch as stubGoogleFetchWith } from "../../shared/google-login-stub.e2e.helpers.js";
+import { verifySessionToken } from "../auth/index.js";
 import { deletePlayerRowsById } from "../auth/testing.js";
 import { cleanupCatCareRows } from "../cat-care/testing.js";
 import { deleteRole } from "../rbac/index.js";
@@ -80,7 +80,6 @@ export interface PendingResponse {
 export interface ApprovedResponse {
   status: "approved";
   accessToken: string;
-  refreshToken: string;
   user: { id: string; email: string; name: string; avatarUrl?: string };
 }
 
@@ -97,15 +96,10 @@ export async function loginAs(profile: typeof OWNER_PROFILE): Promise<Response> 
   createdEmails.add(profile.email);
   stubGoogleFetch();
 
-  const startRes = await app.request("/api/v1/admin/login/google");
-  const cookie = startRes.headers.get("set-cookie") ?? "";
-  const state = extractState(startRes.headers.get("location") ?? "");
-
-  const callbackRes = await app.request(`/api/v1/admin/login/google/callback?code=fake-code&state=${state}`, {
-    headers: { cookie },
+  const result = await runGoogleLogin((path, init) => app.request(path, init), {
+    startPath: "/api/v1/admin/login/google",
   });
-
-  const redirect = parseAdminCallbackRedirect(callbackRes.headers.get("location") ?? "");
+  const redirect = parseAdminCallbackRedirect(result.complete?.headers.get("location") ?? "");
 
   if (redirect.status === "pending") {
     return new Response(JSON.stringify({ status: "pending", userId: redirect.userId }), { status: 202 });
@@ -117,8 +111,11 @@ export async function loginAs(profile: typeof OWNER_PROFILE): Promise<Response> 
     body: JSON.stringify({ code: redirect.code }),
   });
 
-  const session = (await exchangeRes.json()) as { accessToken: string; refreshToken: string; user: unknown };
-  return new Response(JSON.stringify({ status: "approved", ...session }), { status: 200 });
+  const session = (await exchangeRes.json()) as { sessionToken: string; user: unknown };
+  return new Response(
+    JSON.stringify({ status: "approved", accessToken: session.sessionToken, user: session.user }),
+    { status: 200 },
+  );
 }
 export async function loginWithRole(profile: typeof OWNER_PROFILE, roleName: "Owner" | "SuperAdmin" | "Viewer") {
   const applicantLogin = (await (await loginAs(profile)).json()) as PendingResponse;
@@ -148,19 +145,19 @@ export async function loginPlayerWithCatCareAccess() {
   currentProfile = playerProfile;
   stubGoogleFetch();
 
-  async function attemptPlayerLogin() {
-    const startRes = await app.request("/api/v1/auth/google", { headers: { referer: CAT_CARE_REFERER } });
-    const cookie = startRes.headers.get("set-cookie") ?? "";
-    const state = extractState(startRes.headers.get("location") ?? "");
-
-    return app.request(`/api/v1/auth/google/callback?code=fake-code&state=${state}`, {
-      headers: { cookie },
-    });
-  }
-  const attempt = await attemptPlayerLogin();
-  const location = attempt.headers.get("location") ?? "";
-  const accessToken = new URL(location).searchParams.get("accessToken") ?? "";
-  const { playerId } = await verifyPlayerAccessToken(accessToken);
+  const result = await runGoogleLogin((path, init) => app.request(path, init), {
+    startPath: "/api/v1/auth/google",
+    referer: CAT_CARE_REFERER,
+  });
+  const target = new URL(result.complete?.headers.get("location") ?? "");
+  const exchange = await app.request("/api/v1/auth/exchange", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code: target.searchParams.get("code") ?? "" }),
+  });
+  const { sessionToken: accessToken } = (await exchange.json()) as { sessionToken: string };
+  const session = await verifySessionToken(accessToken);
+  const playerId = session?.playerId ?? "";
   createdPlayerIds.add(playerId);
 
   return { playerId, accessToken, profile: playerProfile };
