@@ -17,3 +17,4 @@ export type { GoogleProfile } from "./google-oauth.js";
 // 驗證簽章跟 exp,不查資料庫」):in-process 呼叫,不是新的 HTTP 往返,一樣不查資料庫。
 export { auth, AUTH_BASE_PATH, verifySessionToken } from "./better-auth.js";
 export type { AppDomainConfig } from "./app-domains.js";
+export { createLoginExchangeCode, createSessionToken, exchangeLoginCode } from "./login-exchange.js";

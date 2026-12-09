@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { buildGoogleAuthUrl, exchangeGoogleCode, getPlayerProfile } from "../auth/index.js";
+import { buildGoogleAuthUrl, exchangeGoogleCode, getPlayerProfile, verifySessionToken } from "../auth/index.js";
 import {
   getCat,
   getCatCarePlayer,
@@ -22,7 +22,6 @@ import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { env } from "../../shared/env.js";
-import { verifyAdminAccessToken } from "./jwt.js";
 import {
   addToWhitelist,
   approveUser,
@@ -59,12 +58,11 @@ async function authenticateAdminCaller(c: Context): Promise<AuthResult> {
     return { ok: false, status: 401, error: "unauthorized" };
   }
 
-  try {
-    const userId = (await verifyAdminAccessToken(bearerToken)).userId;
-    return { ok: true, userId };
-  } catch {
+  const session = await verifySessionToken(bearerToken);
+  if (!session) {
     return { ok: false, status: 401, error: "unauthorized" };
   }
+  return { ok: true, userId: session.playerId };
 }
 
 const userStatusSchema = z.enum(["pending", "approved", "rejected"]);

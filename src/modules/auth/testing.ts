@@ -1,6 +1,6 @@
 import { eq, inArray } from "drizzle-orm";
 import { db } from "../../shared/db.js";
-import { playerGrants, players, refreshTokens } from "./schema.js";
+import { playerGrants, players, sessions } from "./schema.js";
 
 export async function findPlayerRowById(id: string) {
   const [row] = await db.select().from(players).where(eq(players.id, id));
@@ -17,9 +17,9 @@ export async function listPlayerIds(ids: string[]) {
   return rows.map((row) => row.id).sort();
 }
 
-export async function listRefreshTokenIdsOfPlayers(playerIds: string[]) {
+export async function listSessionIdsOfPlayers(playerIds: string[]) {
   if (playerIds.length === 0) return [];
-  const rows = await db.select({ id: refreshTokens.id }).from(refreshTokens).where(inArray(refreshTokens.playerId, playerIds));
+  const rows = await db.select({ id: sessions.id }).from(sessions).where(inArray(sessions.userId, playerIds));
   return rows.map((row) => row.id).sort();
 }
 
@@ -28,8 +28,8 @@ export async function listGrantRowsOfPlayers(playerIds: string[]) {
   return db.select().from(playerGrants).where(inArray(playerGrants.playerId, playerIds));
 }
 
-export async function insertProbePlayer(googleSub: string, email: string) {
-  const [row] = await db.insert(players).values({ googleSub, email, name: "Probe" }).returning();
+export async function insertProbePlayer(email: string) {
+  const [row] = await db.insert(players).values({ email, name: "Probe" }).returning();
   return row!.id;
 }
 
