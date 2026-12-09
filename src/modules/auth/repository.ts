@@ -12,9 +12,13 @@ export async function findPlayerByEmail(email: string) {
   return player;
 }
 
-export async function createPlayer(input: { email: string; name: string; avatarUrl?: string; emailVerified?: boolean }) {
+export async function createPlayer(input: { id?: string; email: string; name: string; avatarUrl?: string; emailVerified?: boolean }) {
   const [player] = await db.insert(players).values(input).returning();
   return player;
+}
+
+export async function createAccount(input: { userId: string; providerId: string; accountId: string; password?: string }) {
+  await db.insert(accounts).values(input);
 }
 
 export async function findAccount(providerId: string, accountId: string) {
@@ -24,6 +28,29 @@ export async function findAccount(providerId: string, accountId: string) {
     .where(and(eq(accounts.providerId, providerId), eq(accounts.accountId, accountId)))
     .limit(1);
   return row;
+}
+
+export async function findCredentialAccount(playerId: string) {
+  const [row] = await db
+    .select()
+    .from(accounts)
+    .where(and(eq(accounts.userId, playerId), eq(accounts.providerId, "credential")))
+    .limit(1);
+  return row;
+}
+
+export async function setCredentialPassword(playerId: string, passwordHash: string): Promise<void> {
+  const existing = await findCredentialAccount(playerId);
+  if (existing) {
+    await db.update(accounts).set({ password: passwordHash }).where(eq(accounts.id, existing.id));
+    return;
+  }
+  await db.insert(accounts).values({
+    userId: playerId,
+    providerId: "credential",
+    accountId: playerId,
+    password: passwordHash,
+  });
 }
 
 export async function hasCredentialAccount(playerId: string): Promise<boolean> {

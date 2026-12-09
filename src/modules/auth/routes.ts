@@ -4,7 +4,8 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { env } from "../../shared/env.js";
 import { resolveAppByReferer } from "./app-domains.js";
 import { buildGoogleAuthUrl, exchangeGoogleCode } from "./google-oauth.js";
-import { canPlayer, findOrCreatePlayer, grantAccess, issueSession, refreshSession } from "./service.js";
+import { exchangeLoginCode, createLoginExchangeCode } from "./login-exchange.js";
+import { canPlayer, findOrCreatePlayer, grantAccess } from "./service.js";
 
 const STATE_COOKIE = "auth_oauth_state";
 
@@ -12,17 +13,13 @@ const errorResponseSchema = z.object({
   error: z.string(),
 });
 
-const forbiddenAppResponseSchema = z.object({
-  error: z.string(),
+const exchangeBodySchema = z.object({
+  code: z.string(),
+});
+
+const exchangeResponseSchema = z.object({
   playerId: z.string().uuid(),
-});
-
-const refreshBodySchema = z.object({
-  refreshToken: z.string(),
-});
-
-const refreshResponseSchema = z.object({
-  accessToken: z.string(),
+  sessionToken: z.string(),
 });
 
 export const authRoutes = new OpenAPIHono();
@@ -91,7 +88,7 @@ const googleCallbackRoute = createRoute({
   path: "/google/callback",
   tags: ["auth"],
   summary:
-    "Google OAuth callback: finds/creates the Player, checks <app>.access, redirects back to the app's URL with tokens",
+    "Google OAuth callback: finds/creates the Player, checks <app>.access, redirects back to the app's URL with a one-time code",
   request: {
     query: z.object({
       code: z.string().optional(),
@@ -102,15 +99,11 @@ const googleCallbackRoute = createRoute({
   responses: {
     302: {
       description:
-        "Redirect back to the app's registered URL — with accessToken/refreshToken on success, or ?error=<code> on cancellation/failure",
+        "Redirect back to the app's registered URL — with ?code=<one-time code> on success, or ?error=<code> on cancellation/failure",
     },
     400: {
       description: "Missing or mismatched OAuth state (can't safely redirect anywhere)",
       content: { "application/json": { schema: errorResponseSchema } },
-    },
-    403: {
-      description: "Player lacks <app>.access — no session issued",
-      content: { "application/json": { schema: forbiddenAppResponseSchema } },
     },
   },
 });
@@ -145,62 +138,47 @@ authRoutes.openapi(googleCallbackRoute, async (c) => {
   }
 
   const player = await findOrCreatePlayer(profile);
+  const appAccess = `${payload.app}.access`;
 
   // cat-care 沒有任何管道能發 catCare.access(見 docs/services/auth.md「cat-care 登入即自動
   // 授權」),登入即自動授權——grantAccess 本身 onConflictDoNothing,天生 idempotent,不用先查。
   // 只影響這個 app;其他 app 的 <app>.access 仍要人工授予。
-  if (payload.app === "catCare") {
-    await grantAccess(player.id, "catCare.access");
+  if (payload.app === "catCare" || payload.app === "weather") {
+    await grantAccess(player.id, appAccess);
   }
 
-  if (!(await canPlayer(player.id, `${payload.app}.access`))) {
-    return c.json({ error: "forbidden_app", playerId: player.id }, 403);
+  if (!(await canPlayer(player.id, appAccess))) {
+    return c.redirect(redirectWithError(payload.redirectUrl, "forbidden_app"));
   }
 
-  const session = await issueSession(player.id);
-
+  const exchangeCode = await createLoginExchangeCode(player.id);
   const redirectUrl = new URL(payload.redirectUrl);
-  redirectUrl.searchParams.set("accessToken", session.accessToken);
-  redirectUrl.searchParams.set("refreshToken", session.refreshToken);
+  redirectUrl.searchParams.set("code", exchangeCode);
 
   return c.redirect(redirectUrl.toString());
 });
 
-const refreshRoute = createRoute({
+const exchangeRoute = createRoute({
   method: "post",
-  path: "/refresh",
+  path: "/exchange",
   tags: ["auth"],
-  summary: "Exchange a refresh token for a new access token",
-  request: {
-    body: {
-      content: { "application/json": { schema: refreshBodySchema } },
-    },
-  },
+  summary: "Exchange a one-time login code (from the OAuth callback redirect) for a session token",
+  request: { body: { content: { "application/json": { schema: exchangeBodySchema } } } },
   responses: {
     200: {
-      description: "New access token issued",
-      content: { "application/json": { schema: refreshResponseSchema } },
+      description: "Session token issued",
+      content: { "application/json": { schema: exchangeResponseSchema } },
     },
-    401: {
-      description: "Invalid, expired, or revoked refresh token",
+    400: {
+      description: "Invalid, already-used, or expired code",
       content: { "application/json": { schema: errorResponseSchema } },
     },
   },
 });
 
-authRoutes.openapi(refreshRoute, async (c) => {
-  const { refreshToken } = c.req.valid("json");
-
-  try {
-    const session = await refreshSession(refreshToken);
-    return c.json(session, 200);
-  } catch (err) {
-    // 只有「refresh token 真的無效/過期」才回 401;DB 連線失敗、env 驗證失敗等設定層級例外
-    // 要往上丟給 app.onError,回一般的 500,不能跟業務判斷失敗共用同一句錯誤訊息(見
-    // parker-api-env-loading 效力)。
-    if (err instanceof Error && err.message === "invalid_refresh_token") {
-      return c.json({ error: "invalid_refresh_token" }, 401);
-    }
-    throw err;
-  }
+authRoutes.openapi(exchangeRoute, async (c) => {
+  const { code } = c.req.valid("json");
+  const exchanged = await exchangeLoginCode(code);
+  if (!exchanged) return c.json({ error: "invalid_exchange_code" }, 400);
+  return c.json(exchanged, 200);
 });

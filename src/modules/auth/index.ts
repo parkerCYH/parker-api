@@ -5,6 +5,10 @@ export { generatePassword, hashPassword, verifyPassword } from "./password.js";
 export { listAppOrigins } from "./app-domains.js";
 export {
   canPlayer,
+  createCredentialPlayer,
+  setCredentialPlayerPassword,
+  verifyCredentialLogin,
+  findOrCreatePlayer,
   getPlayerByEmail,
   getPlayerProfile,
   grantAccess,

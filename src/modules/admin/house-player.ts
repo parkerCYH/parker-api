@@ -1,6 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { and, inArray, isNotNull, notInArray, or } from "drizzle-orm";
-import { generatePassword, hashPassword, verifyPassword } from "../auth/index.js";
+import { and, eq, inArray, isNotNull, notInArray, or } from "drizzle-orm";
+import { players } from "../auth/schema.js";
+import {
+  createCredentialPlayer,
+  createLoginExchangeCode,
+  createSessionToken,
+  deleteHousePlayerRows,
+  generatePassword,
+  getPlayerByEmail,
+  setCredentialPlayerPassword,
+  verifyCredentialLogin,
+} from "../auth/index.js";
 import { db, type DbTransaction } from "../../shared/db.js";
 import { HouseDeleteRejected } from "../../shared/house-delete-rejected.js";
 import {
@@ -13,12 +23,16 @@ import {
   listRolesByNamesInTx,
 } from "../rbac/index.js";
 import * as repo from "./repository.js";
-import { inviteWhitelist, loginExchangeCodes, refreshTokens, users } from "./schema.js";
-import { createLoginExchangeCode, issueSession, toPublicUser } from "./service.js";
+import { inviteWhitelist, users } from "./schema.js";
+import { toPublicUser } from "./service.js";
 
 export const HOUSE_USER_EMAIL_DOMAIN = "test.parker.local";
-const HOUSE_USER_GOOGLE_SUB_PREFIX = "house-player-user-";
 const LOGIN_CODE_TTL_SECONDS = 60;
+
+const HOUSE_USER_EMAIL = new RegExp(
+  `^house-player-user-[0-9a-f-]{36}@${HOUSE_USER_EMAIL_DOMAIN.replaceAll(".", "\\.")}$`,
+);
+const FIXED_USER_EMAIL = new RegExp(`^fixed-user@${HOUSE_USER_EMAIL_DOMAIN.replaceAll(".", "\\.")}$`);
 
 export type HouseUserStatus = "pending" | "approved" | "rejected";
 
@@ -39,38 +53,37 @@ export async function createHouseUser(input: { name?: string; status?: HouseUser
 
   const id = randomUUID();
   const password = generatePassword();
-  const passwordHash = await hashPassword(password);
   const email = `house-player-user-${id}@${HOUSE_USER_EMAIL_DOMAIN}`;
   const name = input.name ?? `House User ${id.slice(0, 8)}`;
 
-  return db.transaction(async (tx) => {
-    let role: { id: string; name: string } | undefined;
-    if (status === "approved") {
-      role = await createRoleWithRules(tx, `house-player-role-${id}`, rules);
-    }
-    const [user] = await tx
-      .insert(users)
-      .values({
-        googleSub: `${HOUSE_USER_GOOGLE_SUB_PREFIX}${id}`,
-        email,
-        name,
-        passwordHash,
+  const player = await createCredentialPlayer({ id, email, name, password });
+  try {
+    return await db.transaction(async (tx) => {
+      let role: { id: string; name: string } | undefined;
+      if (status === "approved") {
+        role = await createRoleWithRules(tx, `house-player-role-${id}`, rules);
+      }
+      await tx.insert(users).values({
+        id: player.id,
         roleId: role?.id,
         approvedAt: role ? new Date() : undefined,
         rejectedAt: status === "rejected" ? new Date() : undefined,
-      })
-      .returning();
-    return {
-      userId: user.id,
-      email: user.email,
-      name: user.name,
-      status,
-      password,
-      roleId: role?.id,
-      roleName: role?.name,
-      rules,
-    };
-  });
+      });
+      return {
+        userId: player.id,
+        email: player.email,
+        name: player.name,
+        status,
+        password,
+        roleId: role?.id,
+        roleName: role?.name,
+        rules,
+      };
+    });
+  } catch (error) {
+    await db.transaction((tx) => deleteHousePlayerRows(tx, [player.id]));
+    throw error;
+  }
 }
 
 export type HouseUserLoginResult =
@@ -78,32 +91,29 @@ export type HouseUserLoginResult =
   | { kind: "pending"; userId: string }
   | {
       kind: "approved";
-      accessToken: string;
-      refreshToken: string;
+      sessionToken: string;
       user: ReturnType<typeof toPublicUser>;
     };
 
 export async function loginHouseUser(input: { email: string; password: string }): Promise<HouseUserLoginResult> {
-  const user = await repo.findUserByEmail(input.email);
-  const passwordOk = await verifyPassword(input.password, user?.passwordHash);
-  if (!user || !passwordOk) return { kind: "invalid_credentials" };
+  const player = await verifyCredentialLogin(input.email, input.password);
+  const user = player ? await repo.findUserById(player.id) : undefined;
+  if (!user) return { kind: "invalid_credentials" };
 
   if (!user.roleId) {
     console.info(`[admin] house-player login pending userId=${user.id}`);
     return { kind: "pending", userId: user.id };
   }
 
-  const session = await issueSession(user.id);
+  const sessionToken = await createSessionToken(user.id);
   console.info(`[admin] house-player login userId=${user.id}`);
-  return { kind: "approved", ...session, user: toPublicUser(user) };
+  return { kind: "approved", sessionToken, user: toPublicUser(user) };
 }
 
 export async function createHouseUserLoginCode(userId: string) {
   const user = await repo.findUserById(userId);
   if (!user) throw new HouseUserError("user_not_found");
-  const isHouseUser =
-    user.googleSub.startsWith(HOUSE_USER_GOOGLE_SUB_PREFIX) && user.email.endsWith(`@${HOUSE_USER_EMAIL_DOMAIN}`);
-  if (!isHouseUser) throw new HouseUserError("not_house_player");
+  if (!HOUSE_USER_EMAIL.test(user.email) && !FIXED_USER_EMAIL.test(user.email)) throw new HouseUserError("not_house_player");
   if (!user.roleId) throw new HouseUserError("not_approved");
 
   const code = await createLoginExchangeCode(user.id);
@@ -117,29 +127,23 @@ export async function upsertFixedHouseUser(input: {
   password: string;
   roleName: string;
 }) {
-  const passwordHash = await hashPassword(input.password);
   const role = (await findRoleByName(input.roleName)) ?? (await createRole(input.roleName));
   for (const { rule } of KNOWN_RULES) {
     await addRuleToRole(role.id, rule);
   }
 
-  const existing = await repo.findUserByEmail(input.email);
-  if (existing) {
-    await repo.setHouseUserState(existing.id, { passwordHash, roleId: role.id, approvedAt: new Date() });
-    return existing.id;
-  }
-  const user = await repo.createUser({
-    googleSub: `${HOUSE_USER_GOOGLE_SUB_PREFIX}fixed-${input.email}`,
-    email: input.email,
-    name: input.name,
-    roleId: role.id,
-    approvedAt: new Date(),
-  });
-  await repo.setHouseUserState(user.id, { passwordHash, roleId: role.id, approvedAt: user.approvedAt ?? new Date() });
-  return user.id;
+  const existingPlayer = await getPlayerByEmail(input.email);
+  const playerId =
+    existingPlayer?.id ?? (await createCredentialPlayer({ email: input.email, name: input.name, password: input.password })).id;
+  if (existingPlayer) await setCredentialPlayerPassword(playerId, input.password);
+  await repo.createUser({ id: playerId, roleId: role.id, approvedAt: new Date() });
+  await repo.setHouseUserState(playerId, { roleId: role.id, approvedAt: new Date() });
+  return playerId;
 }
 
-const GENERATED_USER_GOOGLE_SUB = /^house-player-user-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const GENERATED_USER_EMAIL = new RegExp(
+  `^house-player-user-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})@${HOUSE_USER_EMAIL_DOMAIN.replaceAll(".", "\\.")}$`,
+);
 
 export async function deleteHouseUsers(userIds: string[]): Promise<void> {
   await db.transaction(async (tx) => {
@@ -148,18 +152,18 @@ export async function deleteHouseUsers(userIds: string[]): Promise<void> {
 }
 
 export async function deleteHouseUsersInTx(tx: DbTransaction, ids: string[]): Promise<void> {
-  const found = await tx.select().from(users).where(inArray(users.id, ids));
+  const found = await tx
+    .select({ id: users.id, email: players.email })
+    .from(users)
+    .innerJoin(players, eq(players.id, users.id))
+    .where(inArray(users.id, ids));
   if (found.length !== ids.length) throw new HouseDeleteRejected("not_found");
 
   const roleNames: string[] = [];
   for (const user of found) {
-    if (user.googleSub.startsWith(`${HOUSE_USER_GOOGLE_SUB_PREFIX}fixed-`)) {
-      throw new HouseDeleteRejected("fixed_account");
-    }
-    const match = GENERATED_USER_GOOGLE_SUB.exec(user.googleSub);
-    if (!match || user.email !== `house-player-user-${match[1]}@${HOUSE_USER_EMAIL_DOMAIN}`) {
-      throw new HouseDeleteRejected("not_house_player");
-    }
+    if (FIXED_USER_EMAIL.test(user.email)) throw new HouseDeleteRejected("fixed_account");
+    const match = GENERATED_USER_EMAIL.exec(user.email);
+    if (!match) throw new HouseDeleteRejected("not_house_player");
     roleNames.push(`house-player-role-${match[1]}`);
   }
 
@@ -191,8 +195,7 @@ export async function deleteHouseUsersInTx(tx: DbTransaction, ids: string[]): Pr
       ? or(inArray(inviteWhitelist.createdBy, ids), inArray(inviteWhitelist.roleId, roleIds))
       : inArray(inviteWhitelist.createdBy, ids);
   await tx.delete(inviteWhitelist).where(whitelistFilter);
-  await tx.delete(loginExchangeCodes).where(inArray(loginExchangeCodes.userId, ids));
-  await tx.delete(refreshTokens).where(inArray(refreshTokens.userId, ids));
   await tx.delete(users).where(inArray(users.id, ids));
+  await deleteHousePlayerRows(tx, ids);
   if (roleIds.length > 0) await deleteRolesInTx(tx, roleIds);
 }

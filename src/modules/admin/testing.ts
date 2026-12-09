@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "../../shared/db.js";
-import { inviteWhitelist, loginExchangeCodes, refreshTokens, users } from "./schema.js";
+import { loginExchangeCodes, players, sessions } from "../auth/schema.js";
+import { inviteWhitelist, users } from "./schema.js";
 
 export async function expireLoginExchangeCode(code: string) {
   await db
@@ -47,11 +48,11 @@ export async function findUserRowById(id: string) {
 }
 
 export async function findUserRowsByEmail(email: string) {
-  return db.select().from(users).where(eq(users.email, email));
+  return db.select({ id: users.id }).from(users).innerJoin(players, eq(players.id, users.id)).where(eq(players.email, email));
 }
 
 export async function findUserRowsByName(name: string) {
-  return db.select().from(users).where(eq(users.name, name));
+  return db.select({ id: users.id }).from(users).innerJoin(players, eq(players.id, users.id)).where(eq(players.name, name));
 }
 
 export async function expireLoginCodesOfUser(userId: string) {
@@ -66,8 +67,8 @@ export async function countLoginCodesOfUsers(userIds: string[]) {
   return rows.length;
 }
 
-export async function listRefreshTokenRowsOfUser(userId: string) {
-  return db.select().from(refreshTokens).where(eq(refreshTokens.userId, userId));
+export async function listSessionRowsOfUser(userId: string) {
+  return db.select().from(sessions).where(eq(sessions.userId, userId));
 }
 
 export async function markUserRejectedWithoutRole(userId: string) {
@@ -83,8 +84,8 @@ export async function snapshotUserRows(userIds: string[]) {
   return rows.map((row) => [row.id, row.roleId, row.approvedBy]);
 }
 
-export async function listRefreshTokenIdsOfUsers(userIds: string[]) {
-  const rows = await db.select({ id: refreshTokens.id }).from(refreshTokens).where(inArray(refreshTokens.userId, userIds));
+export async function listSessionIdsOfUsers(userIds: string[]) {
+  const rows = await db.select({ id: sessions.id }).from(sessions).where(inArray(sessions.userId, userIds));
   return rows.map((row) => row.id).sort();
 }
 
@@ -104,12 +105,14 @@ export async function cleanupHouseUserRows(input: { emails: string[]; userIds: s
     await db.delete(inviteWhitelist).where(inArray(inviteWhitelist.createdBy, input.userIds));
     await db.update(users).set({ approvedBy: null }).where(inArray(users.approvedBy, input.userIds));
     await db.delete(users).where(inArray(users.id, input.userIds));
+    await db.delete(players).where(inArray(players.id, input.userIds));
   }
 }
 
-export async function insertProbeUser(googleSub: string, email: string) {
-  const [row] = await db.insert(users).values({ googleSub, email, name: "Probe" }).returning();
-  return row!.id;
+export async function insertProbeUser(email: string) {
+  const [player] = await db.insert(players).values({ email, name: "Probe" }).returning();
+  await db.insert(users).values({ id: player!.id });
+  return player!.id;
 }
 
 export async function setUserRoleRow(userId: string, roleId: string | null | undefined) {

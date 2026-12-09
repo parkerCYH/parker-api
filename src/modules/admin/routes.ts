@@ -1,5 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { buildGoogleAuthUrl, exchangeGoogleCode, getPlayerProfile, verifySessionToken } from "../auth/index.js";
+import {
+  buildGoogleAuthUrl,
+  createLoginExchangeCode,
+  exchangeGoogleCode,
+  getPlayerProfile,
+  verifySessionToken,
+} from "../auth/index.js";
 import {
   getCat,
   getCatCarePlayer,
@@ -25,16 +31,14 @@ import { env } from "../../shared/env.js";
 import {
   addToWhitelist,
   approveUser,
-  applyOrLoginWithGoogleProfile,
   canApproveUsers,
   canManageWhitelist,
   canUser,
   canViewUsers,
-  createLoginExchangeCode,
-  exchangeLoginCode,
+  exchangeAdminLoginCode,
+  loginWithGoogleProfile,
   listUsers,
   listWhitelist,
-  refreshSession,
   rejectUser,
   removeFromWhitelist,
 } from "./service.js";
@@ -80,17 +84,8 @@ const exchangeBodySchema = z.object({
 });
 
 const exchangeResponseSchema = z.object({
-  accessToken: z.string(),
-  refreshToken: z.string(),
+  sessionToken: z.string(),
   user: userSchema,
-});
-
-const refreshBodySchema = z.object({
-  refreshToken: z.string(),
-});
-
-const refreshResponseSchema = z.object({
-  accessToken: z.string(),
 });
 
 const roleNameSchema = z.enum(["Owner", "SuperAdmin", "Viewer"]);
@@ -165,14 +160,25 @@ adminRoutes.openapi(loginCallbackRoute, async (c) => {
 
   deleteCookie(c, STATE_COOKIE, { path: "/" });
 
-  if (!code || !state || !expectedState || state !== expectedState) {
+  if (!state || !expectedState || state !== expectedState) {
     return c.json({ error: "invalid_oauth_state" }, 400);
   }
 
-  const profile = await exchangeGoogleCode(code, env.ADMIN_GOOGLE_REDIRECT_URI);
-  const result = await applyOrLoginWithGoogleProfile(profile);
-
   const redirectUrl = new URL("/auth/callback", env.ADMIN_DASHBOARD_URL);
+
+  if (!code) {
+    redirectUrl.searchParams.set("error", "access_denied");
+    return c.redirect(redirectUrl.toString());
+  }
+
+  let result;
+  try {
+    const profile = await exchangeGoogleCode(code, env.ADMIN_GOOGLE_REDIRECT_URI);
+    result = await loginWithGoogleProfile(profile);
+  } catch {
+    redirectUrl.searchParams.set("error", "google_auth_failed");
+    return c.redirect(redirectUrl.toString());
+  }
 
   if (result.status === "pending") {
     redirectUrl.searchParams.set("status", "pending");
@@ -191,7 +197,7 @@ const loginExchangeRoute = createRoute({
   path: "/login/exchange",
   tags: ["admin"],
   summary:
-    "Exchange a one-time login code (from the OAuth callback redirect) for real access/refresh tokens (ADR-0008)",
+    "Exchange a one-time login code (from the OAuth callback redirect) for a session token (ADR-0008)",
   request: {
     body: {
       content: { "application/json": { schema: exchangeBodySchema } },
@@ -212,50 +218,9 @@ const loginExchangeRoute = createRoute({
 adminRoutes.openapi(loginExchangeRoute, async (c) => {
   const { code } = c.req.valid("json");
 
-  try {
-    const session = await exchangeLoginCode(code);
-    return c.json(session, 200);
-  } catch {
-    return c.json({ error: "invalid_exchange_code" }, 400);
-  }
-});
-
-const refreshRoute = createRoute({
-  method: "post",
-  path: "/refresh",
-  tags: ["admin"],
-  summary: "Exchange a refresh token for a new access token",
-  request: {
-    body: {
-      content: { "application/json": { schema: refreshBodySchema } },
-    },
-  },
-  responses: {
-    200: {
-      description: "New access token issued",
-      content: { "application/json": { schema: refreshResponseSchema } },
-    },
-    401: {
-      description: "Invalid, expired, or revoked refresh token",
-      content: { "application/json": { schema: errorResponseSchema } },
-    },
-  },
-});
-
-adminRoutes.openapi(refreshRoute, async (c) => {
-  const { refreshToken } = c.req.valid("json");
-
-  try {
-    const session = await refreshSession(refreshToken);
-    return c.json(session, 200);
-  } catch (err) {
-    // 同 auth module 的 /refresh(見 parker-api-env-loading 效力):只有 refresh token 真的
-    // 無效/過期才回 401,DB/設定層級例外要往上丟給 app.onError。
-    if (err instanceof Error && err.message === "invalid_refresh_token") {
-      return c.json({ error: "invalid_refresh_token" }, 401);
-    }
-    throw err;
-  }
+  const session = await exchangeAdminLoginCode(code);
+  if (!session) return c.json({ error: "invalid_exchange_code" }, 400);
+  return c.json(session, 200);
 });
 
 const approveRoute = createRoute({

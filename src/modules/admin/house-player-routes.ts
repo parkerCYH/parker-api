@@ -24,7 +24,7 @@ const loginBodySchema = z.object({
 });
 
 const loginResponseSchema = z.union([
-  z.object({ accessToken: z.string(), refreshToken: z.string(), user: publicUserSchema }),
+  z.object({ sessionToken: z.string(), user: publicUserSchema }),
   z.object({ status: z.literal("pending"), userId: z.string().uuid() }),
 ]);
 
@@ -73,7 +73,7 @@ adminHousePlayerRoutes.openapi(loginRoute, async (c) => {
   const result = await loginHouseUser(c.req.valid("json"));
   if (result.kind === "invalid_credentials") return c.json({ error: "invalid_credentials" }, 401);
   if (result.kind === "pending") return c.json({ status: "pending" as const, userId: result.userId }, 200);
-  return c.json({ accessToken: result.accessToken, refreshToken: result.refreshToken, user: result.user }, 200);
+  return c.json({ sessionToken: result.sessionToken, user: result.user }, 200);
 });
 
 const createRouteDef = createRoute({

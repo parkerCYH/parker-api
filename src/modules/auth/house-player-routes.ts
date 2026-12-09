@@ -11,8 +11,7 @@ const loginBodySchema = z.object({
 
 const loginResponseSchema = z.object({
   playerId: z.string().uuid(),
-  accessToken: z.string(),
-  refreshToken: z.string(),
+  sessionToken: z.string(),
 });
 
 const createBodySchema = z.object({ name: z.string().min(1).optional() });
@@ -59,10 +58,7 @@ housePlayerRoutes.openapi(loginRoute, async (c) => {
   if (result.kind === "forbidden_app") {
     return c.json({ error: "forbidden_app", playerId: result.playerId }, 403);
   }
-  return c.json(
-    { playerId: result.playerId, accessToken: result.accessToken, refreshToken: result.refreshToken },
-    200,
-  );
+  return c.json({ playerId: result.playerId, sessionToken: result.sessionToken }, 200);
 });
 
 const createRouteDef = createRoute({

@@ -1,5 +1,7 @@
 import { listRoles, roleHasRule } from "../rbac/index.js";
 import { env } from "../../shared/env.js";
+import { exchangeLoginCode, findOrCreatePlayer } from "../auth/index.js";
+import type { GoogleProfile } from "../auth/index.js";
 import * as repo from "./repository.js";
 
 function isBootstrapOwnerEmail(email: string): boolean {
@@ -146,4 +148,17 @@ export async function listWhitelist() {
 
 export async function removeFromWhitelist(email: string): Promise<void> {
   return repo.deleteWhitelistEntryByEmail(email);
+}
+
+export async function loginWithGoogleProfile(profile: GoogleProfile): Promise<ApplyOrLoginResult> {
+  const player = await findOrCreatePlayer(profile);
+  return applyOrLogin(player);
+}
+
+export async function exchangeAdminLoginCode(code: string) {
+  const exchanged = await exchangeLoginCode(code);
+  if (!exchanged) return undefined;
+  const user = await repo.findUserById(exchanged.playerId);
+  if (!user) return undefined;
+  return { sessionToken: exchanged.sessionToken, user: toPublicUser(user) };
 }
