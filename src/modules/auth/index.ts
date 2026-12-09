@@ -27,3 +27,4 @@ export { auth, AUTH_BASE_PATH, verifySessionToken } from "./better-auth.js";
 export type { AppDomainConfig } from "./app-domains.js";
 export { createLoginExchangeCode, createSessionToken, exchangeLoginCode } from "./login-exchange.js";
 export { revokeSessionToken, signInWithPassword } from "./credential-login.js";
+export { loginExchangeCodes, players, sessions } from "./schema.js";

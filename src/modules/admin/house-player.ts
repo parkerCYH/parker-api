@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNotNull, notInArray, or } from "drizzle-orm";
-import { players } from "../auth/schema.js";
+import { players } from "../auth/index.js";
 import {
   createCredentialPlayer,
   createLoginExchangeCode,

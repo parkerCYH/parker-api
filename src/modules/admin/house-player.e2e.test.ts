@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
+import { runGoogleLogin, stubGoogleFetch } from "../../shared/google-login-stub.e2e.helpers.js";
 import { seedFixedHousePlayer } from "../../shared/seed-fixed-house-player.js";
 import { createRole, deleteRole, findRoleByName, KNOWN_RULES, listRoles, listRulesForRole, removeRuleFromRole } from "../rbac/index.js";
 import { getPlayerByEmail } from "../auth/index.js";
-import { deletePlayerRowsById, findPlayerRowsByEmail } from "../auth/testing.js";
+import { deletePlayerRowsById, findCredentialPassword, findPlayerRowsByEmail } from "../auth/testing.js";
 import { cleanupCatCareRows, findCatIdsOfPlayers } from "../cat-care/testing.js";
 import {
   cleanupHouseUserRows,
@@ -14,7 +15,7 @@ import {
   findUserRowById,
   findUserRowsByEmail,
   findUserRowsByName,
-  listRefreshTokenRowsOfUser,
+  listSessionRowsOfUser,
   markUserRejectedWithoutRole,
   spyOnHouseUserTransaction,
 } from "./testing.js";
@@ -68,8 +69,7 @@ interface Created {
 }
 
 interface Approved {
-  accessToken: string;
-  refreshToken: string;
+  sessionToken: string;
   user: { id: string; email: string; name: string; avatarUrl: string | null; status: string };
 }
 
@@ -116,28 +116,11 @@ function exchange(code: string) {
 }
 
 async function googleLogin(profile: { sub: string; email: string; name: string }) {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: string | URL | Request) => {
-      const url = typeof input === "string" ? input : input.toString();
-      if (url.startsWith("https://oauth2.googleapis.com/token")) {
-        return new Response(JSON.stringify({ access_token: "fake-google-access-token" }), { status: 200 });
-      }
-      if (url.startsWith("https://www.googleapis.com/oauth2/v3/userinfo")) {
-        return new Response(JSON.stringify({ ...profile, picture: "https://example.com/avatar.png" }), {
-          status: 200,
-        });
-      }
-      throw new Error(`unexpected fetch to ${url}`);
-    }),
-  );
-  const start = await app.request("/api/v1/admin/login/google");
-  const cookie = start.headers.get("set-cookie") ?? "";
-  const state = new URL(start.headers.get("location") ?? "").searchParams.get("state") ?? "";
-  const callback = await app.request(`/api/v1/admin/login/google/callback?code=fake-code&state=${state}`, {
-    headers: { cookie },
+  stubGoogleFetch(() => ({ ...profile, picture: "https://example.com/avatar.png" }));
+  const result = await runGoogleLogin((path, init) => app.request(path, init), {
+    startPath: "/api/v1/admin/login/google",
   });
-  const redirect = new URL(callback.headers.get("location") ?? "");
+  const redirect = new URL(result.complete?.headers.get("location") ?? "");
   return {
     status: redirect.searchParams.get("status"),
     code: redirect.searchParams.get("code"),
@@ -175,10 +158,10 @@ const RULE_PROBES: Record<string, { call: (token: string) => Response | Promise<
 };
 
 describe("House Player User login by status", () => {
-  it("approved: returns the same shape as /login/exchange, access token works, refresh token refreshes", async () => {
+  it("approved: returns the same shape as /login/exchange and the session token works", async () => {
     const created = await createUser({ rules: ["admin.users.view"] });
     const session = await loginApproved(created);
-    expect(Object.keys(session).sort()).toEqual(["accessToken", "refreshToken", "user"]);
+    expect(Object.keys(session).sort()).toEqual(["sessionToken", "user"]);
     expect(session.user).toMatchObject({ id: created.userId, email: created.email, status: "approved" });
 
     const code = (await (await loginCode(created.userId)).json()) as { code: string };
@@ -186,11 +169,7 @@ describe("House Player User login by status", () => {
     expect(Object.keys(viaExchange).sort()).toEqual(Object.keys(session).sort());
     expect(Object.keys(viaExchange.user).sort()).toEqual(Object.keys(session.user).sort());
 
-    expect((await adminGet("/users", session.accessToken)).status).toBe(200);
-    const refreshRes = await post("/api/v1/admin/refresh", { refreshToken: session.refreshToken });
-    expect(refreshRes.status).toBe(200);
-    const refreshed = (await refreshRes.json()) as { accessToken: string };
-    expect((await adminGet("/users", refreshed.accessToken)).status).toBe(200);
+    expect((await adminGet("/users", session.sessionToken)).status).toBe(200);
   });
 
   it.each(["pending", "rejected"] as const)("%s: pending with own userId, no tokens", async (status) => {
@@ -198,7 +177,7 @@ describe("House Player User login by status", () => {
     const res = await login(created.email, created.password);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: "pending", userId: created.userId });
-    const tokens = await listRefreshTokenRowsOfUser(created.userId);
+    const tokens = await listSessionRowsOfUser(created.userId);
     expect(tokens).toHaveLength(0);
   });
 
@@ -242,11 +221,11 @@ describe("House Player User creation", () => {
   it.each(ALL_RULES)("rule %s alone allows only its own API", async (rule) => {
     const only = await loginApproved(await createUser({ rules: [rule] }));
     const probe = RULE_PROBES[rule];
-    expect((await probe.call(only.accessToken)).status).toBe(probe.allowed);
+    expect((await probe.call(only.sessionToken)).status).toBe(probe.allowed);
 
     const others = ALL_RULES.filter((other) => other !== rule);
     const missing = await loginApproved(await createUser({ rules: others }));
-    expect((await probe.call(missing.accessToken)).status).toBe(403);
+    expect((await probe.call(missing.sessionToken)).status).toBe(403);
   });
 
   it("approved without rules logs in but every admin API is blocked", async () => {
@@ -254,7 +233,7 @@ describe("House Player User creation", () => {
     expect(created.rules).toEqual([]);
     const session = await loginApproved(created);
     for (const probe of Object.values(RULE_PROBES)) {
-      expect((await probe.call(session.accessToken)).status).toBe(403);
+      expect((await probe.call(session.sessionToken)).status).toBe(403);
     }
   });
 
@@ -385,7 +364,7 @@ describe("password storage, responses and logs", () => {
     const created = await createUser({ rules: ALL_RULES });
     const loginRes = await login(created.email, created.password);
     const loginText = await loginRes.text();
-    const token = (JSON.parse(loginText) as Approved).accessToken;
+    const token = (JSON.parse(loginText) as Approved).sessionToken;
 
     const listText = await (await adminGet("/users", token)).text();
     const approvedTarget = await createUser({ status: "pending" });
@@ -411,7 +390,9 @@ describe("password storage, responses and logs", () => {
     }
 
     const row = (await findUserRowById(created.userId))!;
-    expect(row.passwordHash).toMatch(/^scrypt\$/);
+    const storedPassword = await findCredentialPassword(created.userId);
+    expect(storedPassword).not.toBeNull();
+    expect(storedPassword).not.toContain(created.password);
     expect(JSON.stringify(row)).not.toContain(created.password);
 
     const logged = info.mock.calls.map((call) => call.join(" "));
@@ -438,7 +419,7 @@ describe("Player and User tokens do not cross", () => {
       body: JSON.stringify({ email: player.email, password: player.password }),
     });
     expect(loginRes.status).toBe(200);
-    return (await loginRes.json()) as { playerId: string; accessToken: string; refreshToken: string };
+    return (await loginRes.json()) as { playerId: string; sessionToken: string };
   }
 
   it("blocks each token on the other side's API after proving it works on its own", async () => {
@@ -447,20 +428,11 @@ describe("Player and User tokens do not cross", () => {
     const playerApi = (token: string) =>
       app.request("/api/v1/cat-care/cats", { headers: { authorization: `Bearer ${token}` } });
 
-    expect((await playerApi(player.accessToken)).status).toBe(200);
-    expect((await adminGet("/users", user.accessToken)).status).toBe(200);
+    expect((await playerApi(player.sessionToken)).status).toBe(200);
+    expect((await adminGet("/users", user.sessionToken)).status).toBe(200);
 
-    expect((await adminGet("/users", player.accessToken)).status).toBe(403);
-    expect((await playerApi(user.accessToken)).status).toBe(403);
-  });
-
-  it("rejects each refresh token on the other side's refresh API", async () => {
-    const player = await createPlayerSession();
-    const user = await loginApproved(await createUser());
-    const playerRefresh = await post("/api/v1/auth/refresh", { refreshToken: user.refreshToken });
-    const userRefresh = await post("/api/v1/admin/refresh", { refreshToken: player.refreshToken });
-    expect(playerRefresh.status).toBe(401);
-    expect(userRefresh.status).toBe(401);
+    expect((await adminGet("/users", player.sessionToken)).status).toBe(403);
+    expect((await playerApi(user.sessionToken)).status).toBe(403);
   });
 });
 
@@ -503,7 +475,7 @@ describe("fixed House Player User seed", () => {
     expect((await login(userEmail, "fake-seed-password-one")).status).toBe(401);
     const session = await login(userEmail, "fake-seed-password-two");
     expect(session.status).toBe(200);
-    const token = ((await session.json()) as Approved).accessToken;
+    const token = ((await session.json()) as Approved).sessionToken;
     for (const probe of Object.values(RULE_PROBES)) {
       expect((await probe.call(token)).status).toBe(probe.allowed);
     }
@@ -520,7 +492,7 @@ describe("fixed House Player User seed", () => {
 
     await seedFixedHousePlayer(url, "fake-seed-password", { playerEmail, userEmail, userRoleName: roleName });
     expect([...(await listRulesForRole(role.id))].sort()).toEqual([...ALL_RULES].sort());
-    const [restored] = await userRows(userEmail);
+    const restored = (await findUserRowById(user.id))!;
     expect(restored.roleId).toBe(role.id);
     expect(restored.rejectedAt).toBeNull();
     expect(restored.approvedAt).not.toBeNull();

@@ -359,7 +359,7 @@ describe("House Player delete: rejected identities", () => {
     ],
     [
       "fixed-format Player",
-      () => insertRawPlayer(`fixed-${randomUUID()}@test.parker.local`),
+      () => insertRawPlayer(`fixed-${randomUUID().replace(/[0-9]/g, "")}@test.parker.local`),
       "fixed_account",
     ],
     ["unknown id", async () => randomUUID(), "not_found"],

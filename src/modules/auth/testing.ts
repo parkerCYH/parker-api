@@ -50,6 +50,6 @@ export async function findCredentialPassword(playerId: string) {
   const [row] = await db
     .select({ password: accounts.password })
     .from(accounts)
-    .where(and(eq(accounts.playerId, playerId), eq(accounts.providerId, "credential")));
+    .where(and(eq(accounts.userId, playerId), eq(accounts.providerId, "credential")));
   return row?.password ?? null;
 }

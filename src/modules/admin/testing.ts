@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "../../shared/db.js";
-import { loginExchangeCodes, players, sessions } from "../auth/schema.js";
+import { loginExchangeCodes, players, sessions } from "../auth/index.js";
 import { inviteWhitelist, users } from "./schema.js";
 
 export async function expireLoginExchangeCode(code: string) {

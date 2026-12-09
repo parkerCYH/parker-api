@@ -130,9 +130,9 @@ describe("House Player identities for permission tests", () => {
     const owner = await createHousePlayer();
     const member = await createHousePlayer();
     const stranger = await createHousePlayer();
-    const ownerToken = (await loginToken(owner)).accessToken;
-    const memberToken = (await loginToken(member)).accessToken;
-    const strangerToken = (await loginToken(stranger)).accessToken;
+    const ownerToken = (await loginToken(owner)).sessionToken;
+    const memberToken = (await loginToken(member)).sessionToken;
+    const strangerToken = (await loginToken(stranger)).sessionToken;
 
     const cat = (await (await api("/cats", ownerToken, { method: "POST", body: { name: "House Cat" } })).json()) as {
       id: string;
@@ -268,7 +268,7 @@ describe("fixed House Player seed", () => {
 
     const session = await login(email, "fake-seed-password-two");
     expect(session.status).toBe(200);
-    const token = ((await session.json()) as { accessToken: string }).accessToken;
+    const token = ((await session.json()) as { sessionToken: string }).sessionToken;
     const cats = (await (await api("/cats", token)).json()) as unknown[];
     expect(cats).toHaveLength(1);
 

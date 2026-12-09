@@ -1,6 +1,6 @@
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { db } from "../../shared/db.js";
-import { players } from "../auth/schema.js";
+import { players } from "../auth/index.js";
 import { inviteWhitelist, users } from "./schema.js";
 
 export type UserStatus = "pending" | "approved" | "rejected";

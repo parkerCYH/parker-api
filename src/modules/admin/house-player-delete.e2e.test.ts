@@ -207,7 +207,7 @@ describe("House Player User delete: rejections", () => {
     ["ordinary User", () => insertUser(`ordinary-${randomUUID()}@example.com`), "not_house_player"],
     [
       "fixed-format User",
-      () => insertUser(`fixed-${randomUUID()}@test.parker.local`),
+      async () => (await findUserRowsByEmail(FIXED_USER_EMAIL))[0]?.id ?? (await insertUser(FIXED_USER_EMAIL)),
       "fixed_account",
     ],
     ["unknown id", async () => randomUUID(), "not_found"],

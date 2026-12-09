@@ -89,8 +89,8 @@ async function loginHouse() {
     headers: { "content-type": "application/json", referer: CAT_CARE_REFERER },
     body: JSON.stringify({ email: player.email, password: player.password }),
   });
-  const session = (await login.json()) as { accessToken: string };
-  return { token: session.accessToken, playerId: player.playerId };
+  const session = (await login.json()) as { sessionToken: string };
+  return { token: session.sessionToken, playerId: player.playerId };
 }
 
 function authed(token: string, extra: Record<string, string> = {}) {
