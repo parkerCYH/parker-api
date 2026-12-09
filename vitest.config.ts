@@ -33,6 +33,10 @@ export default defineConfig({
             app: "catCare",
             redirectUrl: "http://test.cat-care.local/login/callback",
           },
+          "test.weather.local": {
+            app: "weather",
+            redirectUrl: "http://test.weather.local/login/callback",
+          },
           "test.other-app.local": {
             app: "otherApp",
             redirectUrl: "http://test.other-app.local/login/callback",

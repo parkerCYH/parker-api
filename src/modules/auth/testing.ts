@@ -36,3 +36,12 @@ export async function insertProbePlayer(email: string) {
 export async function deletePlayerRowsById(ids: string[]) {
   if (ids.length > 0) await db.delete(players).where(inArray(players.id, ids));
 }
+
+export async function findSessionRowByToken(token: string) {
+  const [row] = await db.select().from(sessions).where(eq(sessions.token, token));
+  return row;
+}
+
+export async function setSessionTimes(token: string, times: { expiresAt?: Date; updatedAt?: Date }) {
+  await db.update(sessions).set(times).where(eq(sessions.token, token));
+}
