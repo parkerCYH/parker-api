@@ -1,12 +1,27 @@
-import { searchNominatim } from "./nominatim-client.js";
+import { lookupNominatim, searchNominatim } from "./nominatim-client.js";
 import { fetchWeather, type WeatherData, weatherDataSchema } from "./open-meteo-client.js";
-import { findPlacesByName, insertPlaceIfAbsent, type PlaceRow } from "./repository.js";
+import {
+  addFavoriteWithPlace,
+  countFavorites,
+  deleteFavorite,
+  FavoriteLimitReached,
+  findPlaceById,
+  findPlacesByName,
+  insertPlaceIfAbsent,
+  isFavorite,
+  listFavoritePlaces,
+  type PlaceRow,
+} from "./repository.js";
+import type { places } from "./schema.js";
 import { weatherRuntime } from "./store.js";
 
 const SEARCH_LIMIT = 5;
 const FORECAST_TTL_SECONDS = 3600;
 const FORECAST_DECIMALS = 2;
 const PLACE_COORDINATE_DECIMALS = 4;
+export const FAVORITE_LIMIT = 10;
+
+export class PlaceRejected extends Error {}
 
 export interface PlaceInput {
   osmType?: string;
@@ -48,25 +63,78 @@ function round(value: number, decimals: number): number {
   return Number(value.toFixed(decimals));
 }
 
-export async function savePlace(input: PlaceInput): Promise<PlaceResult> {
-  const isOsm = Boolean(input.osmType && input.osmId);
-  const lat = isOsm ? input.lat : round(input.lat, PLACE_COORDINATE_DECIMALS);
-  const lon = isOsm ? input.lon : round(input.lon, PLACE_COORDINATE_DECIMALS);
-  const id = isOsm
-    ? `${input.osmType}:${input.osmId}`
-    : `coord:${lat.toFixed(PLACE_COORDINATE_DECIMALS)},${lon.toFixed(PLACE_COORDINATE_DECIMALS)}`;
-  const row = await insertPlaceIfAbsent({
+function isOsmInput(input: PlaceInput): input is PlaceInput & { osmType: string; osmId: string } {
+  return Boolean(input.osmType && input.osmId);
+}
+
+function coordinatePlaceId(lat: number, lon: number): string {
+  return `coord:${lat.toFixed(PLACE_COORDINATE_DECIMALS)},${lon.toFixed(PLACE_COORDINATE_DECIMALS)}`;
+}
+
+function placeIdOf(input: PlaceInput): string {
+  if (isOsmInput(input)) return `${input.osmType}:${input.osmId}`;
+  return coordinatePlaceId(round(input.lat, PLACE_COORDINATE_DECIMALS), round(input.lon, PLACE_COORDINATE_DECIMALS));
+}
+
+async function resolvePlace(input: PlaceInput): Promise<typeof places.$inferInsert> {
+  if (!isOsmInput(input)) {
+    const lat = round(input.lat, PLACE_COORDINATE_DECIMALS);
+    const lon = round(input.lon, PLACE_COORDINATE_DECIMALS);
+    return {
+      id: coordinatePlaceId(lat, lon),
+      osmType: null,
+      osmId: null,
+      name: input.name ?? `${lat}, ${lon}`,
+      class: input.class ?? null,
+      type: input.type ?? null,
+      lat,
+      lon,
+      source: "coordinates",
+    };
+  }
+  const id = placeIdOf(input);
+  const stored = await findPlaceById(id);
+  if (stored && stored.source === "Nominatim" && (input.name === undefined || input.name === stored.name)) {
+    return stored;
+  }
+  const found = await lookupNominatim(input.osmType, input.osmId);
+  if (!found || (input.name !== undefined && input.name !== found.name)) throw new PlaceRejected();
+  return {
     id,
-    osmType: isOsm ? input.osmType : null,
-    osmId: isOsm ? input.osmId : null,
-    name: input.name ?? `${lat}, ${lon}`,
-    class: input.class ?? null,
-    type: input.type ?? null,
-    lat,
-    lon,
-    source: isOsm ? "Nominatim" : "coordinates",
-  });
-  return toResult(row);
+    osmType: found.osmType,
+    osmId: found.osmId,
+    name: found.name,
+    class: found.class,
+    type: found.type,
+    lat: found.lat,
+    lon: found.lon,
+    source: "Nominatim",
+  };
+}
+
+export async function savePlace(input: PlaceInput): Promise<PlaceResult> {
+  return toResult(await insertPlaceIfAbsent(await resolvePlace(input)));
+}
+
+export { FavoriteLimitReached };
+
+export async function listFavorites(playerId: string): Promise<PlaceResult[]> {
+  return (await listFavoritePlaces(playerId)).map(toResult);
+}
+
+export async function addFavorite(
+  playerId: string,
+  input: PlaceInput,
+): Promise<{ place: PlaceResult; created: boolean }> {
+  const id = placeIdOf(input);
+  const existing = await isFavorite(playerId, id);
+  if (!existing && (await countFavorites(playerId)) >= FAVORITE_LIMIT) throw new FavoriteLimitReached();
+  const place = await resolvePlace(input);
+  return { place: toResult(await addFavoriteWithPlace(playerId, place, FAVORITE_LIMIT)), created: !existing };
+}
+
+export async function removeFavorite(playerId: string, placeId: string): Promise<boolean> {
+  return deleteFavorite(playerId, placeId);
 }
 
 export async function searchPlaces(

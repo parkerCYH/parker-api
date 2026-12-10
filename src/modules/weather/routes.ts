@@ -1,5 +1,16 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
-import { getForecast, savePlace, searchPlaces } from "./service.js";
+import type { Context } from "hono";
+import { canPlayer, readBearerToken, verifySessionToken } from "../auth/index.js";
+import {
+  addFavorite,
+  FavoriteLimitReached,
+  getForecast,
+  listFavorites,
+  PlaceRejected,
+  removeFavorite,
+  savePlace,
+  searchPlaces,
+} from "./service.js";
 import { weatherDataSchema } from "./open-meteo-client.js";
 import { weatherRateLimit } from "./rate-limit.js";
 
@@ -24,6 +35,21 @@ const placeSchema = z.object({
   lat: z.number(),
   lon: z.number(),
   source: z.string(),
+});
+
+const invalidPlace = {
+  description: "OSM 地點在 Nominatim 查不到,或名稱與 Nominatim 不符",
+  content: { "application/json": { schema: errorSchema } },
+};
+
+const placeBodySchema = z.object({
+  osmType: z.string().min(1).max(50).optional(),
+  osmId: z.string().min(1).max(50).optional(),
+  name: z.string().min(1).max(200).optional(),
+  class: z.string().max(50).optional(),
+  type: z.string().max(50).optional(),
+  lat: z.number().min(-90).max(90),
+  lon: z.number().min(-180).max(180),
 });
 
 const forecastRoute = createRoute({
@@ -78,31 +104,123 @@ const savePlaceRoute = createRoute({
   method: "post",
   path: "/places",
   tags: ["weather"],
-  summary: "存一個 Place:OSM 地點以類型加 id 為唯一鍵,只有座標的以座標為唯一鍵(guest 可用)",
+  summary: "存一個 Place:OSM 地點要經 Nominatim 查證,只有座標的以座標為唯一鍵(guest 可用)",
   request: {
     body: {
       required: true,
       content: {
         "application/json": {
-          schema: z.object({
-            osmType: z.string().min(1).max(50).optional(),
-            osmId: z.string().min(1).max(50).optional(),
-            name: z.string().min(1).max(200).optional(),
-            class: z.string().max(50).optional(),
-            type: z.string().max(50).optional(),
-            lat: z.number().min(-90).max(90),
-            lon: z.number().min(-180).max(180),
-          }),
+          schema: placeBodySchema,
         },
       },
     },
   },
   responses: {
     200: { description: "Place", content: { "application/json": { schema: placeSchema } } },
+    400: invalidPlace,
     429: rateLimited,
   },
 });
 
 weatherRoutes.openapi(savePlaceRoute, async (c) => {
-  return c.json(await savePlace(c.req.valid("json")), 200);
+  try {
+    return c.json(await savePlace(c.req.valid("json")), 200);
+  } catch (error) {
+    if (error instanceof PlaceRejected) return c.json({ error: "invalid_place" }, 400);
+    throw error;
+  }
+});
+
+type AuthResult = { ok: true; playerId: string } | { ok: false; status: 401 | 403; error: string };
+
+async function authenticatePlayer(c: Context): Promise<AuthResult> {
+  const token = readBearerToken(c.req.header("authorization"));
+  const session = token ? await verifySessionToken(token) : undefined;
+  if (!session) return { ok: false, status: 401, error: "unauthorized" };
+  if (!(await canPlayer(session.playerId, "weather.access"))) return { ok: false, status: 403, error: "forbidden" };
+  return { ok: true, playerId: session.playerId };
+}
+
+const unauthorized = {
+  description: "沒帶有效的 Bearer token(guest)",
+  content: { "application/json": { schema: errorSchema } },
+};
+
+const forbidden = {
+  description: "沒有 weather.access",
+  content: { "application/json": { schema: errorSchema } },
+};
+
+const listFavoritesRoute = createRoute({
+  method: "get",
+  path: "/favorites",
+  tags: ["weather"],
+  summary: "列出自己的 Favorite(需要 weather.access)",
+  responses: {
+    200: {
+      description: "Favorite 的 Place,依收藏時間排序",
+      content: { "application/json": { schema: z.object({ favorites: z.array(placeSchema) }) } },
+    },
+    401: unauthorized,
+    403: forbidden,
+    429: rateLimited,
+  },
+});
+
+weatherRoutes.openapi(listFavoritesRoute, async (c) => {
+  const auth = await authenticatePlayer(c);
+  if (!auth.ok) return c.json({ error: auth.error }, auth.status);
+  return c.json({ favorites: await listFavorites(auth.playerId) }, 200);
+});
+
+const addFavoriteRoute = createRoute({
+  method: "post",
+  path: "/favorites",
+  tags: ["weather"],
+  summary: "收藏一個 Place,沒存過就一起存;最多 10 個,重複收藏回既有的(需要 weather.access)",
+  request: { body: { required: true, content: { "application/json": { schema: placeBodySchema } } } },
+  responses: {
+    200: { description: "已經收藏過", content: { "application/json": { schema: placeSchema } } },
+    201: { description: "新增成功", content: { "application/json": { schema: placeSchema } } },
+    400: invalidPlace,
+    401: unauthorized,
+    403: forbidden,
+    409: { description: "已經收藏 10 個", content: { "application/json": { schema: errorSchema } } },
+    429: rateLimited,
+  },
+});
+
+weatherRoutes.openapi(addFavoriteRoute, async (c) => {
+  const auth = await authenticatePlayer(c);
+  if (!auth.ok) return c.json({ error: auth.error }, auth.status);
+  try {
+    const { place, created } = await addFavorite(auth.playerId, c.req.valid("json"));
+    return created ? c.json(place, 201) : c.json(place, 200);
+  } catch (error) {
+    if (error instanceof PlaceRejected) return c.json({ error: "invalid_place" }, 400);
+    if (error instanceof FavoriteLimitReached) return c.json({ error: "favorite_limit_reached" }, 409);
+    throw error;
+  }
+});
+
+const deleteFavoriteRoute = createRoute({
+  method: "delete",
+  path: "/favorites/{placeId}",
+  tags: ["weather"],
+  summary: "刪除自己的一個 Favorite,Place 本身保留(需要 weather.access)",
+  request: { params: z.object({ placeId: z.string().min(1).max(200) }) },
+  responses: {
+    204: { description: "已刪除" },
+    401: unauthorized,
+    403: forbidden,
+    404: { description: "沒有這個 Favorite", content: { "application/json": { schema: errorSchema } } },
+    429: rateLimited,
+  },
+});
+
+weatherRoutes.openapi(deleteFavoriteRoute, async (c) => {
+  const auth = await authenticatePlayer(c);
+  if (!auth.ok) return c.json({ error: auth.error }, auth.status);
+  if (!(await removeFavorite(auth.playerId, c.req.valid("param").placeId))) return c.json({ error: "not_found" }, 404);
+  return c.body(null, 204);
 });
