@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { env } from "../../shared/env.js";
-import { pingEve, requestBloodworkRecognition, requestChatReply, requestHealthAdvice } from "./client.js";
+import { pingEve, requestBloodworkRecognition, requestChatReply, requestHealthAdvice, requestWeatherSummary } from "./client.js";
 
 // 用一個模擬 eve /ping 驗證行為的假伺服器（帶正確共享密鑰回 200、否則回 401）取代真正的
 // apps/eve，讓票 17 的 walking skeleton 契約可以在 CI 重現，不依賴真的 eve 服務跑起來。
@@ -95,6 +95,16 @@ describe("eve 連線層例外(fetch 本身 throw,不是回傳非 2xx)", () => {
   it("requestHealthAdvice 優雅回傳 eve_unreachable,不會讓例外往外拋", async () => {
     stubFetchToThrow();
     const result = await requestHealthAdvice([]);
+    expect(result).toEqual({ kind: "eve_unreachable" });
+  });
+
+  it("requestWeatherSummary 優雅回傳 eve_unreachable,不會讓例外往外拋", async () => {
+    stubFetchToThrow();
+    const result = await requestWeatherSummary({
+      current_weather: { temperature: 20, weathercode: 3, windspeed: 5, winddirection: 90 },
+      daily: { temperature_2m_max: [25], temperature_2m_min: [18], uv_index_max: [5], weathercode: [3] },
+      hourly: { relativehumidity_2m: [70], precipitation: [0], precipitation_probability: [10] },
+    });
     expect(result).toEqual({ kind: "eve_unreachable" });
   });
 });
