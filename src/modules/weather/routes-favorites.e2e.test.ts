@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
 import { createCredentialPlayer, grantAccess, signInWithPassword } from "../auth/index.js";
 import { deletePlayerRowsById } from "../auth/testing.js";
-import { deletePlaceById, deletePlacesNamedLike, findPlaceRowsById, resetWeatherRuntimeForTest } from "./testing.js";
+import { deletePlaceById, deletePlacesNamedLike, findPlaceRowsById, resetWeatherRuntimeForTest, useUpAllButLastRateLimitSlot } from "./testing.js";
 
 const ip = () => ({
   "x-forwarded-for": `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`,
@@ -214,9 +214,8 @@ describe("weather favorites routes", () => {
   it("applies the weather rate limit to favorites", async () => {
     const { token } = await newPlayer();
     const headers = { "x-forwarded-for": "203.0.113.200", authorization: `Bearer ${token}` };
-    for (let i = 0; i < 500; i++) {
-      expect((await app.request("/api/v1/weather/favorites", { headers })).status).toBe(200);
-    }
+    await useUpAllButLastRateLimitSlot("203.0.113.200");
+    expect((await app.request("/api/v1/weather/favorites", { headers })).status).toBe(200);
     expect((await app.request("/api/v1/weather/favorites", { headers })).status).toBe(429);
   });
 });

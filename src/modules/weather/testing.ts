@@ -1,6 +1,7 @@
 import { eq, like } from "drizzle-orm";
 import { db } from "../../shared/db.js";
 import { places } from "./schema.js";
+import { HOURLY_REQUEST_LIMIT, WINDOW_SECONDS, rateLimitKey } from "./rate-limit.js";
 import { createMemoryStore, weatherRuntime } from "./store.js";
 
 export function resetWeatherRuntimeForTest() {
@@ -19,4 +20,10 @@ export async function deletePlaceById(id: string) {
 
 export async function findPlaceRowsById(id: string) {
   return db.select().from(places).where(eq(places.id, id));
+}
+
+export async function useUpAllButLastRateLimitSlot(ip: string) {
+  for (let i = 0; i < HOURLY_REQUEST_LIMIT - 1; i++) {
+    await weatherRuntime.store.increment(rateLimitKey(ip), WINDOW_SECONDS);
+  }
 }

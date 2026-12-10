@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
-import { deletePlaceById, deletePlacesNamedLike, findPlaceRowsById, resetWeatherRuntimeForTest } from "./testing.js";
+import { HOURLY_REQUEST_LIMIT } from "./rate-limit.js";
+import { deletePlaceById, deletePlacesNamedLike, findPlaceRowsById, resetWeatherRuntimeForTest, useUpAllButLastRateLimitSlot } from "./testing.js";
 
 const openMeteoBody = {
   latitude: 25.03,
@@ -151,24 +152,26 @@ describe("weather routes", () => {
 
   it("returns 429 after 500 requests per hour from one IP", async () => {
     const headers = { "x-forwarded-for": "203.0.113.77" };
-    for (let i = 0; i < 500; i++) {
-      const res = await app.request("/api/v1/weather/places/search?q=x", { headers });
-      expect(res.status).toBe(400);
-    }
+    await useUpAllButLastRateLimitSlot("203.0.113.77");
+    const last = await app.request("/api/v1/weather/places/search?q=x", { headers });
+    expect(last.status).toBe(400);
     const limited = await app.request("/api/v1/weather/places/search?q=x", { headers });
     expect(limited.status).toBe(429);
     const other = await app.request("/api/v1/weather/places/search?q=x", { headers: ip() });
     expect(other.status).toBe(400);
   });
 
+  it("keeps the production limit at 500 requests per hour", () => {
+    expect(HOURLY_REQUEST_LIMIT).toBe(500);
+  });
+
   it("does not change the rate limit bucket when the first x-forwarded-for segment changes", async () => {
     const proxy = "198.51.100.9";
-    for (let i = 0; i < 500; i++) {
-      const res = await app.request("/api/v1/weather/places/search?q=x", {
-        headers: { "x-forwarded-for": `spoof-${i}, ${proxy}` },
-      });
-      expect(res.status).toBe(400);
-    }
+    await useUpAllButLastRateLimitSlot(proxy);
+    const last = await app.request("/api/v1/weather/places/search?q=x", {
+      headers: { "x-forwarded-for": `spoof-first, ${proxy}` },
+    });
+    expect(last.status).toBe(400);
     const limited = await app.request("/api/v1/weather/places/search?q=x", {
       headers: { "x-forwarded-for": `another-spoof, ${proxy}` },
     });
