@@ -2,7 +2,6 @@ import { z } from "zod";
 import { weatherRuntime } from "./store.js";
 
 const OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast";
-const FORECAST_TTL_SECONDS = 3600;
 const FETCH_ATTEMPTS = 3;
 
 const numbers = z.array(z.number());
@@ -205,12 +204,6 @@ async function fetchWithRetry(url: string): Promise<OpenMeteoResponse> {
   }
 }
 
-export async function getForecast(latitude: number, longitude: number): Promise<WeatherData & { cached: boolean }> {
-  const key = `weather:forecast:${latitude}:${longitude}`;
-  const cached = weatherDataSchema.safeParse(await weatherRuntime.store.get(key));
-  if (cached.success) return { ...cached.data, cached: true };
-
-  const fresh = weatherDataSchema.parse(transform(await fetchWithRetry(buildUrl(latitude, longitude))));
-  await weatherRuntime.store.set(key, fresh, FORECAST_TTL_SECONDS);
-  return { ...fresh, cached: false };
+export async function fetchWeather(latitude: number, longitude: number): Promise<WeatherData> {
+  return weatherDataSchema.parse(transform(await fetchWithRetry(buildUrl(latitude, longitude))));
 }

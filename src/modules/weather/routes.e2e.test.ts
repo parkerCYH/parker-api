@@ -160,4 +160,57 @@ describe("weather routes", () => {
     const other = await app.request("/api/v1/weather/places/search?q=x", { headers: ip() });
     expect(other.status).toBe(400);
   });
+
+  it("does not change the rate limit bucket when the first x-forwarded-for segment changes", async () => {
+    const proxy = "198.51.100.9";
+    for (let i = 0; i < 500; i++) {
+      const res = await app.request("/api/v1/weather/places/search?q=x", {
+        headers: { "x-forwarded-for": `spoof-${i}, ${proxy}` },
+      });
+      expect(res.status).toBe(400);
+    }
+    const limited = await app.request("/api/v1/weather/places/search?q=x", {
+      headers: { "x-forwarded-for": `another-spoof, ${proxy}` },
+    });
+    expect(limited.status).toBe(429);
+  });
+
+  it("rejects oversized place fields and search queries", async () => {
+    const post = (body: unknown) =>
+      app.request("/api/v1/weather/places", {
+        method: "POST",
+        headers: { ...ip(), "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    expect((await post({ lat: 1, lon: 2, name: "a".repeat(201) })).status).toBe(400);
+    expect((await post({ lat: 1, lon: 2, class: "a".repeat(51) })).status).toBe(400);
+    expect((await post({ lat: 1, lon: 2, type: "a".repeat(51) })).status).toBe(400);
+    expect((await post({ lat: 1, lon: 2, osmType: "a".repeat(51), osmId: "1" })).status).toBe(400);
+    expect((await post({ lat: 1, lon: 2, osmType: "node", osmId: "1".repeat(51) })).status).toBe(400);
+    const search = await app.request(`/api/v1/weather/places/search?q=${"a".repeat(201)}`, { headers: ip() });
+    expect(search.status).toBe(400);
+  });
+
+  it("ignores a client-supplied source", async () => {
+    const lat = 30 + Math.floor(Math.random() * 1000) / 100;
+    const lon = 40 + Math.floor(Math.random() * 1000) / 100;
+    createdPlaceIds.push(`coord:${lat.toFixed(4)},${lon.toFixed(4)}`);
+    const res = await app.request("/api/v1/weather/places", {
+      method: "POST",
+      headers: { ...ip(), "content-type": "application/json" },
+      body: JSON.stringify({ lat, lon, source: "Nominatim" }),
+    });
+    expect(((await res.json()) as { source: string }).source).toBe("coordinates");
+  });
+
+  it("rounds forecast coordinates so nearby coordinates share one cache entry", async () => {
+    fetchMock.mockImplementation(async () => Response.json(openMeteoBody));
+    await app.request("/api/v1/weather/forecast?latitude=25.0301&longitude=121.5601", { headers: ip() });
+    const second = await app.request("/api/v1/weather/forecast?latitude=25.0349&longitude=121.5649", { headers: ip() });
+    expect(((await second.json()) as { cached: boolean }).cached).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const url = new URL(fetchMock.mock.calls[0]?.[0] ?? "");
+    expect(url.searchParams.get("latitude")).toBe("25.03");
+    expect(url.searchParams.get("longitude")).toBe("121.56");
+  });
 });

@@ -1,2 +1,2 @@
 export { weatherRoutes } from "./routes.js";
-export { savePlace } from "./places.js";
+export { savePlace } from "./service.js";

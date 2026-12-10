@@ -5,7 +5,7 @@ export const HOURLY_REQUEST_LIMIT = 500;
 const WINDOW_SECONDS = 3600;
 
 function clientIp(headers: Headers): string {
-  const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const forwarded = headers.get("x-forwarded-for")?.split(",").at(-1)?.trim();
   return forwarded || headers.get("x-real-ip") || "unknown";
 }
 

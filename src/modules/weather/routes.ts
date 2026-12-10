@@ -1,6 +1,6 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
-import { searchPlaces, savePlace } from "./places.js";
-import { getForecast, weatherDataSchema } from "./forecast.js";
+import { getForecast, savePlace, searchPlaces } from "./service.js";
+import { weatherDataSchema } from "./open-meteo-client.js";
 import { weatherRateLimit } from "./rate-limit.js";
 
 export const weatherRoutes = new OpenAPIHono();
@@ -56,7 +56,7 @@ const searchRoute = createRoute({
   path: "/places/search",
   tags: ["weather"],
   summary: "搜尋 Place:先查已存的,不夠再打 Nominatim 並存下來(guest 可用)",
-  request: { query: z.object({ q: z.string().trim().min(2) }) },
+  request: { query: z.object({ q: z.string().trim().min(2).max(200) }) },
   responses: {
     200: {
       description: "搜尋結果",
@@ -85,14 +85,13 @@ const savePlaceRoute = createRoute({
       content: {
         "application/json": {
           schema: z.object({
-            osmType: z.string().min(1).optional(),
-            osmId: z.string().min(1).optional(),
-            name: z.string().min(1).optional(),
-            class: z.string().optional(),
-            type: z.string().optional(),
+            osmType: z.string().min(1).max(50).optional(),
+            osmId: z.string().min(1).max(50).optional(),
+            name: z.string().min(1).max(200).optional(),
+            class: z.string().max(50).optional(),
+            type: z.string().max(50).optional(),
             lat: z.number().min(-90).max(90),
             lon: z.number().min(-180).max(180),
-            source: z.string().optional(),
           }),
         },
       },
