@@ -9,6 +9,7 @@ import { authRoutes, housePlayerRoutes, listAppOrigins } from "./modules/auth/in
 import { adminHousePlayerRoutes, adminRoutes } from "./modules/admin/index.js";
 import { catCareRoutes } from "./modules/cat-care/index.js";
 import { eveRoutes } from "./modules/eve/index.js";
+import { weatherRoutes } from "./modules/weather/index.js";
 import { usageLogMiddleware } from "./modules/usage-log/index.js";
 
 const app = new OpenAPIHono();
@@ -59,6 +60,7 @@ if (isHousePlayerEnabled()) {
 }
 app.route("/api/v1/admin", adminRoutes);
 app.route("/api/v1/cat-care", catCareRoutes);
+app.route("/api/v1/weather", weatherRoutes);
 // 票 17 walking skeleton：手動驗證 parker-api → eve 共享密鑰是否打通用，不含任何 Gemini/AI 邏輯。
 app.route("/api/v1/debug/eve", eveRoutes);
 

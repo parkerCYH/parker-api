@@ -127,6 +127,13 @@
       "when": 1796824071030,
       "tag": "0017_better_auth_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796863620551,
+      "tag": "0018_fuzzy_purifiers",
+      "breakpoints": true
     }
   ]
 }

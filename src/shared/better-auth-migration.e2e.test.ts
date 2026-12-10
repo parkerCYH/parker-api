@@ -53,9 +53,10 @@ describe("0017 Better Auth migration", () => {
     await client.connect();
 
     const tags = migrationTags();
-    const last = tags[tags.length - 1]!;
-    expect(last).toBe("0017_better_auth_accounts");
-    for (const tag of tags.slice(0, -1)) await runAll(readStatements(tag));
+    const last = "0017_better_auth_accounts";
+    const lastIndex = tags.indexOf(last);
+    expect(lastIndex).toBeGreaterThan(-1);
+    for (const tag of tags.slice(0, lastIndex)) await runAll(readStatements(tag));
 
     await client.query(`INSERT INTO rbac.roles (id, name) VALUES ($1, 'Migration Role')`, [ids.roleId]);
     await client.query(
