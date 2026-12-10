@@ -1,3 +1,4 @@
+import { requestWeatherSummary } from "../eve/index.js";
 import { lookupNominatim, searchNominatim } from "./nominatim-client.js";
 import { fetchWeather, type WeatherData, weatherDataSchema } from "./open-meteo-client.js";
 import {
@@ -17,11 +18,14 @@ import { weatherRuntime } from "./store.js";
 
 const SEARCH_LIMIT = 5;
 const FORECAST_TTL_SECONDS = 3600;
+const SUMMARY_TTL_SECONDS = 3600;
 const FORECAST_DECIMALS = 2;
 const PLACE_COORDINATE_DECIMALS = 4;
 export const FAVORITE_LIMIT = 10;
 
 export class PlaceRejected extends Error {}
+
+export class SummaryUnavailable extends Error {}
 
 export interface PlaceInput {
   osmType?: string;
@@ -158,4 +162,18 @@ export async function getForecast(latitude: number, longitude: number): Promise<
   const fresh = await fetchWeather(lat, lon);
   await weatherRuntime.store.set(key, fresh, FORECAST_TTL_SECONDS);
   return { ...fresh, cached: false };
+}
+
+export async function getWeatherSummary(latitude: number, longitude: number): Promise<{ summary: string; cached: boolean }> {
+  const lat = round(latitude, FORECAST_DECIMALS);
+  const lon = round(longitude, FORECAST_DECIMALS);
+  const hour = Math.floor(Date.now() / (SUMMARY_TTL_SECONDS * 1000));
+  const key = `weather:summary:${lat}:${lon}:${hour}`;
+  const cached = await weatherRuntime.store.get(key);
+  if (typeof cached === "string" && cached !== "") return { summary: cached, cached: true };
+
+  const result = await requestWeatherSummary(await getForecast(lat, lon));
+  if (result.kind !== "ok") throw new SummaryUnavailable();
+  await weatherRuntime.store.set(key, result.summary, SUMMARY_TTL_SECONDS);
+  return { summary: result.summary, cached: false };
 }

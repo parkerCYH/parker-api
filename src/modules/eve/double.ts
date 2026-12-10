@@ -20,6 +20,8 @@ export const DOUBLE_HEALTH_ADVICE: HealthAdviceContent = {
   recommendedActions: ["[eve double] fixed recommended action"],
 };
 
+export const DOUBLE_WEATHER_SUMMARY = "[eve double] 今天天氣固定摘要,出門記得帶傘。";
+
 export const DOUBLE_BLOODWORK_VALUES: BloodworkValues = { glu: 105, crea: 1.4, bun: 30 };
 
 export function assertLocalCallbackUrl(callbackUrl: string): URL {

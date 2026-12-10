@@ -5,11 +5,13 @@ import {
   addFavorite,
   FavoriteLimitReached,
   getForecast,
+  getWeatherSummary,
   listFavorites,
   PlaceRejected,
   removeFavorite,
   savePlace,
   searchPlaces,
+  SummaryUnavailable,
 } from "./service.js";
 import { weatherDataSchema } from "./open-meteo-client.js";
 import { weatherRateLimit } from "./rate-limit.js";
@@ -223,4 +225,39 @@ weatherRoutes.openapi(deleteFavoriteRoute, async (c) => {
   if (!auth.ok) return c.json({ error: auth.error }, auth.status);
   if (!(await removeFavorite(auth.playerId, c.req.valid("param").placeId))) return c.json({ error: "not_found" }, 404);
   return c.body(null, 204);
+});
+
+const summaryRoute = createRoute({
+  method: "get",
+  path: "/summary",
+  tags: ["weather"],
+  summary: "查經緯度的 Weather Summary(繁體中文口語摘要,經 eve 產生,以 Place + 小時快取 1 小時,需要 weather.access)",
+  request: {
+    query: z.object({
+      latitude: z.coerce.number().min(-90).max(90),
+      longitude: z.coerce.number().min(-180).max(180),
+    }),
+  },
+  responses: {
+    200: {
+      description: "Weather Summary",
+      content: { "application/json": { schema: z.object({ summary: z.string(), cached: z.boolean() }) } },
+    },
+    401: unauthorized,
+    403: forbidden,
+    429: rateLimited,
+    502: { description: "eve 連不到或回錯誤", content: { "application/json": { schema: errorSchema } } },
+  },
+});
+
+weatherRoutes.openapi(summaryRoute, async (c) => {
+  const auth = await authenticatePlayer(c);
+  if (!auth.ok) return c.json({ error: auth.error }, auth.status);
+  const { latitude, longitude } = c.req.valid("query");
+  try {
+    return c.json(await getWeatherSummary(latitude, longitude), 200);
+  } catch (error) {
+    if (error instanceof SummaryUnavailable) return c.json({ error: "eve_unreachable" }, 502);
+    throw error;
+  }
 });

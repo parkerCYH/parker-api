@@ -1,6 +1,7 @@
 import { env } from "../../shared/env.js";
 import {
   DOUBLE_HEALTH_ADVICE,
+  DOUBLE_WEATHER_SUMMARY,
   chatReplyStream,
   isEveDoubleEnabled,
   scheduleRecognitionCallback,
@@ -123,4 +124,51 @@ export async function requestHealthAdvice(records: BloodworkValues[]): Promise<R
 
   const advice = (await res.json()) as HealthAdviceContent;
   return { kind: "ok", advice };
+}
+
+export type WeatherSummaryInput = {
+  current_weather: { temperature: number; weathercode: number; windspeed: number; winddirection: number };
+  daily: {
+    temperature_2m_max: number[];
+    temperature_2m_min: number[];
+    uv_index_max: number[];
+    weathercode: number[];
+  };
+  hourly: { relativehumidity_2m: number[]; precipitation: number[]; precipitation_probability: number[] };
+};
+
+export type RequestWeatherSummaryResult = { kind: "ok"; summary: string } | { kind: "eve_unreachable" };
+
+export async function requestWeatherSummary(input: WeatherSummaryInput): Promise<RequestWeatherSummaryResult> {
+  if (isEveDoubleEnabled()) return { kind: "ok", summary: DOUBLE_WEATHER_SUMMARY };
+
+  const { current_weather, daily, hourly } = input;
+  const res = await safeFetch(new URL("/weather-summary", env.EVE_BASE_URL), {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-parker-to-eve-key": env.PARKER_TO_EVE_KEY },
+    body: JSON.stringify({
+      current_weather: {
+        temperature: current_weather.temperature,
+        weathercode: current_weather.weathercode,
+        windspeed: current_weather.windspeed,
+        winddirection: current_weather.winddirection,
+      },
+      daily: {
+        temperature_2m_max: daily.temperature_2m_max,
+        temperature_2m_min: daily.temperature_2m_min,
+        uv_index_max: daily.uv_index_max,
+        weathercode: daily.weathercode,
+      },
+      hourly: {
+        relativehumidity_2m: hourly.relativehumidity_2m,
+        precipitation: hourly.precipitation,
+        precipitation_probability: hourly.precipitation_probability,
+      },
+    }),
+  });
+  if (!res || !res.ok) return { kind: "eve_unreachable" };
+
+  const body = (await res.json().catch(() => null)) as { summary?: unknown } | null;
+  if (typeof body?.summary !== "string" || body.summary === "") return { kind: "eve_unreachable" };
+  return { kind: "ok", summary: body.summary };
 }
