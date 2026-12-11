@@ -53,3 +53,7 @@ export async function findCredentialPassword(playerId: string) {
     .where(and(eq(accounts.userId, playerId), eq(accounts.providerId, "credential")));
   return row?.password ?? null;
 }
+
+export async function findPlayerRowsByName(name: string) {
+  return db.select().from(players).where(eq(players.name, name));
+}

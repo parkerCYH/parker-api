@@ -15,12 +15,10 @@ vi.mock("../rbac/index.js", async (importOriginal) => {
 });
 
 import app from "../../app.js";
-import { findPlayerRowsByEmail } from "../auth/testing.js";
-import { createRole, deleteRole, findRoleByName, listRoles, listRulesForRole } from "../rbac/index.js";
+import { createRole, deleteRole, findRoleByName, listRoles } from "../rbac/index.js";
 import {
   approveUserRow,
   cleanupHouseUserRows,
-  findUserRowsByEmail,
   insertProbeUser,
   insertWhitelistRow,
   listLoginCodeIdsOfUsers,
@@ -35,7 +33,7 @@ const DELETE_PATH = "/api/v1/admin/house-player/delete";
 interface Created {
   userId: string;
   email: string;
-  password: string;
+  sessionToken?: string;
   roleId?: string;
   roleName?: string;
   status: string;
@@ -71,11 +69,6 @@ async function issueLoginCode(userId: string) {
   expect(res.status).toBe(200);
 }
 
-async function loginUser(created: Created) {
-  const res = await post("/api/v1/admin/house-player/login", { email: created.email, password: created.password });
-  expect(res.status).toBe(200);
-}
-
 async function addWhitelist(createdBy: string, roleId: string) {
   const email = `whitelist-${randomUUID()}@example.com`;
   createdEmails.push(email);
@@ -92,22 +85,6 @@ async function snapshot(userIds: string[], roleIds: string[], emails: string[]) 
     whitelist: await listWhitelistEmailsIn(emails),
     roles: roles.sort(),
   };
-}
-
-const FIXED_USER_EMAIL = "fixed-user@test.parker.local";
-const FIXED_PLAYER_EMAIL = "fixed-player@test.parker.local";
-const FIXED_ROLE_NAME = "House Player Fixed User";
-
-async function fixedState(): Promise<string> {
-  const fixedUsers = await findUserRowsByEmail(FIXED_USER_EMAIL);
-  const fixedPlayers = await findPlayerRowsByEmail(FIXED_PLAYER_EMAIL);
-  const fixedRole = await findRoleByName(FIXED_ROLE_NAME);
-  expect([fixedUsers.length, fixedPlayers.length, fixedRole === undefined ? 0 : 1]).toEqual([1, 1, 1]);
-  const rules = (await listRulesForRole(fixedRole!.id)).sort();
-  expect(rules.length).toBeGreaterThan(0);
-  const roles = (await listRoles()).filter((role) => role.name === "Owner" || role.name === "SuperAdmin" || role.name === "Viewer");
-  const baseRoles = await Promise.all(roles.map(async (role) => [role, (await listRulesForRole(role.id)).sort()]));
-  return JSON.stringify([fixedUsers, fixedPlayers, fixedRole, rules, baseRoles]);
 }
 
 afterEach(async () => {
@@ -168,8 +145,6 @@ describe("House Player User delete: removal", () => {
     const approver = await approvedUser();
     const approved = await approvedUser();
     await issueLoginCode(approver.userId);
-    await loginUser(approver);
-    await loginUser(approved);
     const viewer = await findRoleByName("Viewer");
     const replaced = await createRole(`house-player-test-viewer-${randomUUID()}`);
     createdRoleIds.push(replaced.id);
@@ -205,16 +180,10 @@ describe("House Player User delete: rejections", () => {
 
   it.each([
     ["ordinary User", () => insertUser(`ordinary-${randomUUID()}@example.com`), "not_house_player"],
-    [
-      "fixed-format User",
-      async () => (await findUserRowsByEmail(FIXED_USER_EMAIL))[0]?.id ?? (await insertUser(FIXED_USER_EMAIL)),
-      "fixed_account",
-    ],
     ["unknown id", async () => randomUUID(), "not_found"],
   ])("rejects the whole request when it contains a %s", async (_label, makeBad, reason) => {
     const good = await approvedUser();
     const badId = await makeBad();
-    const fixedBefore = await fixedState();
     const ids = [good.userId, badId];
     const roleIds = [good.roleId as string];
     const before = await snapshot(ids, roleIds, []);
@@ -223,7 +192,6 @@ describe("House Player User delete: rejections", () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "delete_rejected", reason });
     expect(await snapshot(ids, roleIds, [])).toEqual(before);
-    expect((await fixedState()) === fixedBefore).toBe(true);
   });
 
   it("rejects when a User outside the request still uses the dedicated Role", async () => {
@@ -254,7 +222,6 @@ describe("House Player User delete: rejections", () => {
 
   it("deletes nothing when the transaction fails midway", async () => {
     const user = await approvedUser();
-    await loginUser(user);
     const email = await addWhitelist(user.userId, user.roleId as string);
     const ids = [user.userId];
     const roleIds = [user.roleId as string];

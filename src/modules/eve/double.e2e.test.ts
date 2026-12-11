@@ -22,7 +22,6 @@ import { DOUBLE_BLOODWORK_VALUES, DOUBLE_CHAT_CHUNKS, DOUBLE_HEALTH_ADVICE } fro
 
 const LOCAL_BASE_URL = "http://localhost:3999";
 const FAKE_CALLBACK_KEY = "fake-eve-to-parker-key-for-tests";
-const CAT_CARE_REFERER = "http://test.cat-care.local/login";
 const EVE_BASE_URL = "http://127.0.0.1:38173";
 const REMOTE_HOST = "remote-host.example.invalid";
 
@@ -81,16 +80,10 @@ async function loginHouse() {
   const created = await app.request("/api/v1/auth/house-player", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({}),
+    body: JSON.stringify({ app: "catCare" }),
   });
-  const player = (await created.json()) as { email: string; password: string; playerId: string };
-  const login = await app.request("/api/v1/auth/house-player/login", {
-    method: "POST",
-    headers: { "content-type": "application/json", referer: CAT_CARE_REFERER },
-    body: JSON.stringify({ email: player.email, password: player.password }),
-  });
-  const session = (await login.json()) as { sessionToken: string };
-  return { token: session.sessionToken, playerId: player.playerId };
+  const player = (await created.json()) as { sessionToken: string; playerId: string };
+  return { token: player.sessionToken, playerId: player.playerId };
 }
 
 function authed(token: string, extra: Record<string, string> = {}) {

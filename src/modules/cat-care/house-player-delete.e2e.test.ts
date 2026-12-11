@@ -17,14 +17,11 @@ vi.mock("../auth/index.js", async (importOriginal) => {
 import app from "../../app.js";
 import {
   deletePlayerRowsById,
-  findPlayerRowsByEmail,
   insertProbePlayer,
   listGrantRowsOfPlayers,
   listPlayerIds,
   listSessionIdsOfPlayers,
 } from "../auth/testing.js";
-import { findUserRowsByEmail } from "../admin/testing.js";
-import { findRoleByName, listRulesForRole } from "../rbac/index.js";
 import { createBloodworkJob, consumeBloodworkJob, pendingBloodworkJobCount } from "./bloodwork-jobs.js";
 import {
   addCatMember,
@@ -35,43 +32,24 @@ import {
   fillCatWithRecords,
   findCatChipPlayer,
   listBloodworkRowsOfCat,
-  listCatMembershipsOfPlayer,
   listHealthAdviceRowsById,
   setCatChipPlayer,
   snapshotCatCareRows,
   type CatRecordKind,
 } from "./testing.js";
 
-const CAT_CARE_REFERER = "http://test.cat-care.local/login";
 const DELETE_PATH = "/api/v1/auth/house-player/delete";
 
 interface HousePlayer {
   playerId: string;
   email: string;
-  password: string;
+  sessionToken: string;
   token: string;
 }
 
 const createdPlayerIds: string[] = [];
 const createdCatIds: string[] = [];
 
-
-const FIXED_PLAYER_EMAIL = "fixed-player@test.parker.local";
-const FIXED_USER_EMAIL = "fixed-user@test.parker.local";
-const FIXED_ROLE_NAME = "House Player Fixed User";
-
-async function fixedState(): Promise<string> {
-  const player = await findPlayerRowsByEmail(FIXED_PLAYER_EMAIL);
-  const user = await findUserRowsByEmail(FIXED_USER_EMAIL);
-  const role = await findRoleByName(FIXED_ROLE_NAME);
-  expect([player.length, user.length, role ? 1 : 0]).toEqual([1, 1, 1]);
-  const playerId = player[0]!.id;
-  const grants = await listGrantRowsOfPlayers([playerId]);
-  const rules = (await listRulesForRole(role!.id)).sort();
-  const memberships = await listCatMembershipsOfPlayer(playerId);
-  expect(rules.length).toBeGreaterThan(0);
-  return JSON.stringify([player, user, role, grants, rules, memberships]);
-}
 
 async function insertRawPlayer(email: string): Promise<string> {
   const id = await insertProbePlayer(email);
@@ -88,19 +66,13 @@ function json(path: string, body: unknown, token?: string, target: typeof app = 
 }
 
 async function createHousePlayer(): Promise<HousePlayer> {
-  const created = (await (await json("/api/v1/auth/house-player", {})).json()) as {
+  const created = (await (await json("/api/v1/auth/house-player", { app: "catCare" })).json()) as {
     playerId: string;
     email: string;
-    password: string;
+    sessionToken: string;
   };
   createdPlayerIds.push(created.playerId);
-  const login = await app.request("/api/v1/auth/house-player/login", {
-    method: "POST",
-    headers: { "content-type": "application/json", referer: CAT_CARE_REFERER },
-    body: JSON.stringify({ email: created.email, password: created.password }),
-  });
-  const session = (await login.json()) as { sessionToken: string };
-  return { ...created, token: session.sessionToken };
+  return { ...created, token: created.sessionToken };
 }
 
 async function createCat(player: HousePlayer): Promise<string> {
@@ -257,13 +229,11 @@ describe("House Player delete: shared data", () => {
     const ids = [victim.playerId, owner.playerId];
     const catIds = [victimCat, ownerCat];
     const before = await snapshot(ids, catIds);
-    const fixedBefore = await fixedState();
 
     const res = await json(DELETE_PATH, { playerIds: [victim.playerId] });
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "delete_rejected", reason: "shared_data" });
     expect(await snapshot(ids, catIds)).toEqual(before);
-    expect((await fixedState()) === fixedBefore).toBe(true);
   });
 
   it.each(kinds.filter((kind) => kind !== "chip"))(
@@ -320,13 +290,11 @@ describe("House Player delete: advice on a cat the Player left", () => {
     const ids = [leaver.playerId, stayer.playerId];
     const before = await snapshot(ids, [catId]);
     expect(before.advice).toEqual([adviceId]);
-    const fixedBefore = await fixedState();
 
     const res = await json(DELETE_PATH, { playerIds: [leaver.playerId] });
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "delete_rejected", reason: "shared_data" });
     expect(await snapshot(ids, [catId])).toEqual(before);
-    expect((await fixedState()) === fixedBefore).toBe(true);
   });
 
   it("deletes together with every current member and leaves no advice", async () => {
@@ -357,25 +325,18 @@ describe("House Player delete: rejected identities", () => {
       () => insertRawPlayer(`ordinary-${randomUUID()}@example.com`),
       "not_house_player",
     ],
-    [
-      "fixed-format Player",
-      () => insertRawPlayer(`fixed-${randomUUID().replace(/[0-9]/g, "")}@test.parker.local`),
-      "fixed_account",
-    ],
     ["unknown id", async () => randomUUID(), "not_found"],
   ])("rejects the whole request when it contains a %s", async (_label, makeBad, reason) => {
     const good = await createHousePlayer();
     const catId = await createCat(good);
     await fillCat(catId, good.playerId);
     const badId = await makeBad();
-    const fixedBefore = await fixedState();
     const before = await snapshot([good.playerId, badId], [catId]);
 
     const res = await json(DELETE_PATH, { playerIds: [good.playerId, badId] });
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "delete_rejected", reason });
     expect(await snapshot([good.playerId, badId], [catId])).toEqual(before);
-    expect((await fixedState()) === fixedBefore).toBe(true);
   });
 
   it("deletes nothing when the transaction fails midway", async () => {

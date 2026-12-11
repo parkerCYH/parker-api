@@ -2,9 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
 import { runGoogleLogin, stubGoogleFetch } from "../../shared/google-login-stub.e2e.helpers.js";
-import { seedFixedHousePlayer } from "../../shared/seed-fixed-house-player.js";
-import { createRole, deleteRole, findRoleByName, KNOWN_RULES, listRoles, listRulesForRole, removeRuleFromRole } from "../rbac/index.js";
-import { getPlayerByEmail } from "../auth/index.js";
+import { createRole, deleteRole, findRoleByName, KNOWN_RULES, listRulesForRole } from "../rbac/index.js";
 import { deletePlayerRowsById, findCredentialPassword, findPlayerRowsByEmail } from "../auth/testing.js";
 import { cleanupCatCareRows, findCatIdsOfPlayers } from "../cat-care/testing.js";
 import {
@@ -16,7 +14,6 @@ import {
   findUserRowsByEmail,
   findUserRowsByName,
   listSessionRowsOfUser,
-  markUserRejectedWithoutRole,
   spyOnHouseUserTransaction,
 } from "./testing.js";
 import { rejectUser, updateUserRole } from "./repository.js";
@@ -62,7 +59,7 @@ interface Created {
   email: string;
   name: string;
   status: "pending" | "approved" | "rejected";
-  password: string;
+  sessionToken?: string;
   roleId?: string;
   roleName?: string;
   rules: string[];
@@ -93,14 +90,10 @@ async function createUser(body: Record<string, unknown> = {}): Promise<Created> 
   return (await res.json()) as Created;
 }
 
-function login(email: string, password: string) {
-  return post("/api/v1/admin/house-player/login", { email, password });
-}
-
-async function loginApproved(created: Created): Promise<Approved> {
-  const res = await login(created.email, created.password);
-  expect(res.status).toBe(200);
-  return (await res.json()) as Approved;
+async function loginApproved(created: Created): Promise<{ sessionToken: string }> {
+  expect(created.status).toBe("approved");
+  expect(created.sessionToken).toBeTruthy();
+  return { sessionToken: created.sessionToken as string };
 }
 
 function adminGet(path: string, token: string, method = "GET") {
@@ -157,28 +150,30 @@ const RULE_PROBES: Record<string, { call: (token: string) => Response | Promise<
   "admin.catCare.viewAll": { call: (token) => adminGet("/cat-care/cats", token), allowed: 200 },
 };
 
-describe("House Player User login by status", () => {
-  it("approved: returns the same shape as /login/exchange and the session token works", async () => {
+describe("House Player User session on creation", () => {
+  it("approved: returns a session token that works and applies the given Rule", async () => {
     const created = await createUser({ rules: ["admin.users.view"] });
+    expect(created.status).toBe("approved");
     const session = await loginApproved(created);
-    expect(Object.keys(session).sort()).toEqual(["sessionToken", "user"]);
-    expect(session.user).toMatchObject({ id: created.userId, email: created.email, status: "approved" });
-
-    const code = (await (await loginCode(created.userId)).json()) as { code: string };
-    const viaExchange = (await (await exchange(code.code)).json()) as Approved;
-    expect(Object.keys(viaExchange).sort()).toEqual(Object.keys(session).sort());
-    expect(Object.keys(viaExchange.user).sort()).toEqual(Object.keys(session.user).sort());
-
     expect((await adminGet("/users", session.sessionToken)).status).toBe(200);
+    expect((await adminGet("/whitelist", session.sessionToken)).status).toBe(403);
+    expect(created.rules).toEqual(["admin.users.view"]);
+    expect(Object.keys(created)).not.toContain("password");
   });
 
-  it.each(["pending", "rejected"] as const)("%s: pending with own userId, no tokens", async (status) => {
+  it.each(["pending", "rejected"] as const)("%s: no session token and no session, status in the response", async (status) => {
     const created = await createUser({ status });
-    const res = await login(created.email, created.password);
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ status: "pending", userId: created.userId });
-    const tokens = await listSessionRowsOfUser(created.userId);
-    expect(tokens).toHaveLength(0);
+    expect(created.status).toBe(status);
+    expect(created.sessionToken).toBeUndefined();
+    expect(await listSessionRowsOfUser(created.userId)).toHaveLength(0);
+  });
+
+  it("has no password login route and no stored password", async () => {
+    const created = await createUser();
+    const res = await post("/api/v1/admin/house-player/login", { email: created.email, password: "x" });
+    expect(res.status).toBe(404);
+    expect(await findCredentialPassword(created.userId)).toBeNull();
+    expect(await listSessionRowsOfUser(created.userId)).toHaveLength(1);
   });
 
   it("matches Google login: pending and rejected Users both come back pending", async () => {
@@ -189,31 +184,6 @@ describe("House Player User login by status", () => {
     const rejectedAgain = await googleLogin(rejected.profile);
     expect(pendingAgain).toEqual({ status: "pending", code: null, userId: pending.userId });
     expect(rejectedAgain).toEqual({ status: "pending", code: null, userId: rejected.userId });
-
-    const housePending = await createUser({ status: "pending" });
-    const houseRejected = await createUser({ status: "rejected" });
-    expect(await (await login(housePending.email, housePending.password)).json()).toMatchObject({ status: "pending" });
-    expect(await (await login(houseRejected.email, houseRejected.password)).json()).toMatchObject({
-      status: "pending",
-    });
-  });
-
-  it("gives identical errors for unknown email, wrong password, no password, in every status", async () => {
-    const approved = await createUser();
-    const pending = await createUser({ status: "pending" });
-    const rejected = await createUser({ status: "rejected" });
-    const googleOnly = await createGoogleOnlyUser("nopassword");
-
-    const responses = await Promise.all([
-      login(`nobody-${randomUUID()}@test.parker.local`, "fake-password"),
-      login(approved.email, "wrong-password"),
-      login(pending.email, "wrong-password"),
-      login(rejected.email, "wrong-password"),
-      login(googleOnly.profile.email, "fake-password"),
-    ]);
-    const bodies = await Promise.all(responses.map((res) => res.text()));
-    for (const res of responses) expect(res.status).toBe(401);
-    for (const body of bodies) expect(body).toBe(bodies[0]);
   });
 });
 
@@ -228,7 +198,7 @@ describe("House Player User creation", () => {
     expect((await probe.call(missing.sessionToken)).status).toBe(403);
   });
 
-  it("approved without rules logs in but every admin API is blocked", async () => {
+  it("approved without rules gets a session but every admin API is blocked", async () => {
     const created = await createUser();
     expect(created.rules).toEqual([]);
     const session = await loginApproved(created);
@@ -331,7 +301,7 @@ describe("environment gate", () => {
       return res;
     };
     return [
-      (await send("/api/v1/admin/house-player/login", { email: approved.email, password: approved.password })).status,
+      (await send("/api/v1/admin/house-player/login", { email: approved.email, password: "x" })).status,
       (await send("/api/v1/admin/house-player", {})).status,
       (await send("/api/v1/admin/house-player/login-code", { userId: approved.userId })).status,
     ];
@@ -354,72 +324,42 @@ describe("environment gate", () => {
   });
 
   it("has routes when the switch is on in a non-production environment", async () => {
-    expect(await statusesOf(await freshApp({ HOUSE_PLAYER_ENABLED: "true" }))).toEqual([200, 201, 200]);
+    expect(await statusesOf(await freshApp({ HOUSE_PLAYER_ENABLED: "true" }))).toEqual([404, 201, 200]);
   });
 });
 
-describe("password storage, responses and logs", () => {
-  it("keeps the hash out of responses and logs, plaintext only in the create response", async () => {
+describe("responses and logs", () => {
+  it("keeps the session token out of logs and error responses, marks the source as House Player", async () => {
     const info = vi.spyOn(console, "info");
     const created = await createUser({ rules: ALL_RULES });
-    const loginRes = await login(created.email, created.password);
-    const loginText = await loginRes.text();
-    const token = (JSON.parse(loginText) as Approved).sessionToken;
-
-    const listText = await (await adminGet("/users", token)).text();
-    const approvedTarget = await createUser({ status: "pending" });
-    const rejectedTarget = await createUser({ status: "pending" });
-    const approveRes = await app.request(`/api/v1/admin/users/${approvedTarget.userId}/approve`, {
+    const token = created.sessionToken as string;
+    const pending = await createUser({ status: "pending" });
+    const approveRes = await app.request(`/api/v1/admin/users/${pending.userId}/approve`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({ roleName: "Viewer" }),
     });
     expect(approveRes.status).toBe(200);
-    const rejectRes = await adminGet(`/users/${rejectedTarget.userId}/reject`, token, "POST");
-    expect(rejectRes.status).toBe(200);
-    const approveText = await approveRes.text();
-    const rejectText = await rejectRes.text();
-    for (const text of [loginText, listText, approveText, rejectText]) {
-      expect(text).not.toContain("scrypt$");
-      expect(text).not.toContain("passwordHash");
-      expect(text).not.toContain(created.password);
-    }
-    for (const text of [approveText, rejectText]) {
-      expect(text).not.toContain(approvedTarget.password);
-      expect(text).not.toContain(rejectedTarget.password);
-    }
+    expect(await approveRes.text()).not.toContain(token);
+    const bad = await createUserRaw({ rules: ["not.a.rule"] });
+    expect(bad.status).toBe(400);
+    expect(await bad.text()).not.toContain("sessionToken");
 
     const row = (await findUserRowById(created.userId))!;
-    const storedPassword = await findCredentialPassword(created.userId);
-    expect(storedPassword).not.toBeNull();
-    expect(storedPassword).not.toContain(created.password);
-    expect(JSON.stringify(row)).not.toContain(created.password);
+    expect(JSON.stringify(row)).not.toContain(token);
 
     const logged = info.mock.calls.map((call) => call.join(" "));
-    expect(logged.some((line) => line.includes("house-player login") && line.includes(created.userId))).toBe(true);
-    for (const line of logged) {
-      expect(line).not.toContain("scrypt$");
-      expect(line).not.toContain(created.password);
-    }
+    expect(logged.some((line) => line.includes("house-player created") && line.includes(created.userId))).toBe(true);
+    for (const line of logged) expect(line).not.toContain(token);
   });
 });
 
 describe("Player and User tokens do not cross", () => {
   async function createPlayerSession() {
-    const res = await app.request("/api/v1/auth/house-player", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    const player = (await res.json()) as { playerId: string; email: string; password: string };
+    const res = await post("/api/v1/auth/house-player", { app: "catCare" });
+    const player = (await res.json()) as { playerId: string; email: string; sessionToken: string };
     createdPlayerEmails.add(player.email);
-    const loginRes = await app.request("/api/v1/auth/house-player/login", {
-      method: "POST",
-      headers: { "content-type": "application/json", referer: "http://test.cat-care.local/login" },
-      body: JSON.stringify({ email: player.email, password: player.password }),
-    });
-    expect(loginRes.status).toBe(200);
-    return (await loginRes.json()) as { playerId: string; sessionToken: string };
+    return player;
   }
 
   it("blocks each token on the other side's API after proving it works on its own", async () => {
@@ -433,89 +373,5 @@ describe("Player and User tokens do not cross", () => {
 
     expect((await adminGet("/users", player.sessionToken)).status).toBe(403);
     expect((await playerApi(user.sessionToken)).status).toBe(403);
-  });
-});
-
-describe("fixed House Player User seed", () => {
-  const url = process.env.DATABASE_URL;
-
-  function names() {
-    const id = randomUUID();
-    const result = {
-      playerEmail: `seed-player-${id}@test.parker.local`,
-      userEmail: `seed-user-${id}@test.parker.local`,
-      roleName: `seed-role-${id}`,
-    };
-    createdPlayerEmails.add(result.playerEmail);
-    createdUserEmails.add(result.userEmail);
-    createdRoleNames.add(result.roleName);
-    return result;
-  }
-
-  async function userRows(email: string) {
-    return findUserRowsByEmail(email);
-  }
-
-  async function roleRows(name: string) {
-    return (await listRoles()).filter((role) => role.name === name);
-  }
-
-  it("is repeatable, keeps one User and one Role, new password wins", async () => {
-    const { playerEmail, userEmail, roleName } = names();
-    await seedFixedHousePlayer(url, "fake-seed-password-one", { playerEmail, userEmail, userRoleName: roleName });
-    await seedFixedHousePlayer(url, "fake-seed-password-two", { playerEmail, userEmail, userRoleName: roleName });
-
-    const userList = await userRows(userEmail);
-    const roleList = await roleRows(roleName);
-    expect(userList).toHaveLength(1);
-    expect(roleList).toHaveLength(1);
-    expect([...(await listRulesForRole(roleList[0].id))].sort()).toEqual([...ALL_RULES].sort());
-    expect(roleList[0].id).not.toBe(undefined);
-
-    expect((await login(userEmail, "fake-seed-password-one")).status).toBe(401);
-    const session = await login(userEmail, "fake-seed-password-two");
-    expect(session.status).toBe(200);
-    const token = ((await session.json()) as Approved).sessionToken;
-    for (const probe of Object.values(RULE_PROBES)) {
-      expect((await probe.call(token)).status).toBe(probe.allowed);
-    }
-  });
-
-  it("restores a removed rule and an unapproved state on re-run", async () => {
-    const { playerEmail, userEmail, roleName } = names();
-    await seedFixedHousePlayer(url, "fake-seed-password", { playerEmail, userEmail, userRoleName: roleName });
-    const [role] = await roleRows(roleName);
-    const [user] = await userRows(userEmail);
-
-    for (const rule of ALL_RULES) await removeRuleFromRole(role.id, rule);
-    await markUserRejectedWithoutRole(user.id);
-
-    await seedFixedHousePlayer(url, "fake-seed-password", { playerEmail, userEmail, userRoleName: roleName });
-    expect([...(await listRulesForRole(role.id))].sort()).toEqual([...ALL_RULES].sort());
-    const restored = (await findUserRowById(user.id))!;
-    expect(restored.roleId).toBe(role.id);
-    expect(restored.rejectedAt).toBeNull();
-    expect(restored.approvedAt).not.toBeNull();
-  });
-
-  it.each([
-    ["remote host", "postgres://parker:parker@db.example.com:5432/parker_api"],
-    ["other local database", "postgres://parker:parker@localhost:5433/other_db"],
-  ])("refuses %s and writes nothing", async (_label, badUrl) => {
-    const { playerEmail, userEmail, roleName } = names();
-    await expect(seedFixedHousePlayer(badUrl, "fake-seed-password", { playerEmail, userEmail, userRoleName: roleName })).rejects.toThrow();
-    expect(await userRows(userEmail)).toHaveLength(0);
-    expect(await roleRows(roleName)).toHaveLength(0);
-    expect(await getPlayerByEmail(playerEmail)).toBeUndefined();
-  });
-
-  it("refuses without a password and writes nothing", async () => {
-    const { playerEmail, userEmail, roleName } = names();
-    await expect(seedFixedHousePlayer(url, undefined, { playerEmail, userEmail, userRoleName: roleName })).rejects.toThrow(
-      "HOUSE_PLAYER_SEED_PASSWORD",
-    );
-    expect(await userRows(userEmail)).toHaveLength(0);
-    expect(await roleRows(roleName)).toHaveLength(0);
-    expect(await getPlayerByEmail(playerEmail)).toBeUndefined();
   });
 });
