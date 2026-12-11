@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { env } from "../../shared/env.js";
 import { weatherRuntime } from "./store.js";
 
-const OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast";
+const DEFAULT_OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast";
 const FETCH_ATTEMPTS = 3;
 
 const numbers = z.array(z.number());
@@ -181,7 +182,7 @@ function buildUrl(latitude: number, longitude: number): string {
       "weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,sunrise,sunset,uv_index_max,uv_index_clear_sky_max",
     timezone: "auto",
   });
-  return `${OPEN_METEO_URL}?${params}`;
+  return `${env.OPEN_METEO_URL ?? DEFAULT_OPEN_METEO_URL}?${params}`;
 }
 
 async function fetchOpenMeteo(url: string): Promise<OpenMeteoResponse> {
