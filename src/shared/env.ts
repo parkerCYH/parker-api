@@ -44,7 +44,6 @@ export const env = createEnv({
     KV_REST_API_TOKEN: z.string().optional(),
     HOUSE_PLAYER_ENABLED: z.string().default(""),
     EVE_DOUBLE_ENABLED: z.string().default(""),
-    HOUSE_PLAYER_SEED_PASSWORD: z.string().optional(),
     VERCEL_ENV: z.string().default(""),
     NODE_ENV: z.string().default(""),
   },

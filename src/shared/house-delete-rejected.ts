@@ -1,6 +1,5 @@
 export type HouseDeleteRejectReason =
   | "not_house_player"
-  | "fixed_account"
   | "not_found"
   | "shared_cat"
   | "shared_data"

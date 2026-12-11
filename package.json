@@ -15,7 +15,6 @@
     "verify": "pnpm build && tsc --noEmit -p tsconfig.json && pnpm lint && vitest run src/shared/startup-guard.test.ts src/modules/rbac/known-rules.scan.test.ts src/shared/local-database-guard.test.ts src/shared/module-boundary.scan.test.ts src/shared/test-run-lock.test.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "db:seed": "tsx --env-file=.env scripts/seed-house-player.ts",
     "db:reset": "tsx --env-file=.env scripts/reset-db.ts"
   },
   "dependencies": {

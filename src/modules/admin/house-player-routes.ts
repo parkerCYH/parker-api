@@ -5,28 +5,9 @@ import {
   createHouseUser,
   createHouseUserLoginCode,
   deleteHouseUsers,
-  loginHouseUser,
 } from "./house-player.js";
 
 const errorResponseSchema = z.object({ error: z.string() });
-
-const publicUserSchema = z.object({
-  id: z.string().uuid(),
-  email: z.string(),
-  name: z.string(),
-  avatarUrl: z.string().nullable(),
-  status: z.enum(["pending", "approved", "rejected"]),
-});
-
-const loginBodySchema = z.object({
-  email: z.string().min(1),
-  password: z.string().min(1),
-});
-
-const loginResponseSchema = z.union([
-  z.object({ sessionToken: z.string(), user: publicUserSchema }),
-  z.object({ status: z.literal("pending"), userId: z.string().uuid() }),
-]);
 
 const createBodySchema = z.object({
   name: z.string().min(1).optional(),
@@ -39,7 +20,7 @@ const createResponseSchema = z.object({
   email: z.string(),
   name: z.string(),
   status: z.enum(["pending", "approved", "rejected"]),
-  password: z.string(),
+  sessionToken: z.string().optional(),
   roleId: z.string().uuid().optional(),
   roleName: z.string().optional(),
   rules: z.array(z.string()),
@@ -51,36 +32,11 @@ const loginCodeResponseSchema = z.object({ code: z.string(), expiresInSeconds: z
 
 export const adminHousePlayerRoutes = new OpenAPIHono();
 
-const loginRoute = createRoute({
-  method: "post",
-  path: "/login",
-  tags: ["admin-house-player"],
-  summary: "House Player User email/password login (local and test environments only)",
-  request: { body: { content: { "application/json": { schema: loginBodySchema } } } },
-  responses: {
-    200: {
-      description: "Approved: tokens and user. Pending or rejected: status pending with userId, no tokens",
-      content: { "application/json": { schema: loginResponseSchema } },
-    },
-    401: {
-      description: "Unknown email, wrong password, or User has no password",
-      content: { "application/json": { schema: errorResponseSchema } },
-    },
-  },
-});
-
-adminHousePlayerRoutes.openapi(loginRoute, async (c) => {
-  const result = await loginHouseUser(c.req.valid("json"));
-  if (result.kind === "invalid_credentials") return c.json({ error: "invalid_credentials" }, 401);
-  if (result.kind === "pending") return c.json({ status: "pending" as const, userId: result.userId }, 200);
-  return c.json({ sessionToken: result.sessionToken, user: result.user }, 200);
-});
-
 const createRouteDef = createRoute({
   method: "post",
   path: "/",
   tags: ["admin-house-player"],
-  summary: "Create a House Player User with a random password (local and test environments only)",
+  summary: "Create a House Player User and issue its session token when approved (local and test environments only)",
   request: { body: { content: { "application/json": { schema: createBodySchema } }, required: false } },
   responses: {
     201: { description: "Created", content: { "application/json": { schema: createResponseSchema } } },

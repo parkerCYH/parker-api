@@ -1,12 +1,10 @@
 export { authRoutes } from "./routes.js";
 export { housePlayerRoutes } from "./house-player-routes.js";
-export { assertDeletableHousePlayers, deleteHousePlayerRows, upsertFixedHousePlayer } from "./house-player.js";
-export { generatePassword, hashPassword, verifyPassword } from "./password.js";
+export { assertDeletableHousePlayers, deleteHousePlayerRows } from "./house-player.js";
 export { listAppOrigins } from "./app-domains.js";
 export {
   canPlayer,
-  createCredentialPlayer,
-  setCredentialPlayerPassword,
+  createVerifiedPlayer,
   getPlayerByEmail,
   getPlayerProfile,
   grantAccess,
@@ -26,6 +24,5 @@ export {
 export { auth, AUTH_BASE_PATH, revokeCurrentSession, verifySessionToken } from "./better-auth.js";
 export type { AppDomainConfig } from "./app-domains.js";
 export { createLoginExchangeCode, createSessionToken, exchangeLoginCode } from "./login-exchange.js";
-export { revokeSessionToken, signInWithPassword } from "./credential-login.js";
 export { loginExchangeCodes, players, sessions } from "./schema.js";
 export { readBearerToken } from "./bearer-token.js";

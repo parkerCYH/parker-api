@@ -3,7 +3,6 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { bearer } from "better-auth/plugins";
 import { db } from "../../shared/db.js";
 import { env } from "../../shared/env.js";
-import { hashPassword, verifyPassword } from "./password.js";
 import { accounts, players, sessions, verifications } from "./schema.js";
 
 const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -21,14 +20,6 @@ export const auth = betterAuth({
   }),
   user: { fields: { image: "avatarUrl" } },
   session: { expiresIn: SESSION_TTL_SECONDS, updateAge: SESSION_UPDATE_AGE_SECONDS },
-  emailAndPassword: {
-    enabled: true,
-    disableSignUp: true,
-    password: {
-      hash: hashPassword,
-      verify: ({ hash, password }) => verifyPassword(password, hash),
-    },
-  },
   socialProviders:
     env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
       ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } }

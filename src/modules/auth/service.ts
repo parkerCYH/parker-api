@@ -1,4 +1,3 @@
-import { hashPassword } from "./password.js";
 import * as repo from "./repository.js";
 
 function toPublicPlayer(player: { id: string; email: string; name: string; avatarUrl: string | null }) {
@@ -29,17 +28,6 @@ export async function getPlayerByEmail(email: string) {
   return toPublicPlayer(player);
 }
 
-export async function createCredentialPlayer(input: { id?: string; email: string; name: string; password: string }) {
-  const player = await repo.createPlayer({
-    id: input.id,
-    email: input.email,
-    name: input.name,
-    emailVerified: true,
-  });
-  await repo.setCredentialPassword(player.id, await hashPassword(input.password));
-  return player;
-}
-
-export async function setCredentialPlayerPassword(playerId: string, password: string): Promise<void> {
-  await repo.setCredentialPassword(playerId, await hashPassword(password));
+export async function createVerifiedPlayer(input: { id?: string; email: string; name: string }) {
+  return repo.createPlayer({ id: input.id, email: input.email, name: input.name, emailVerified: true });
 }

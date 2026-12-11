@@ -30,38 +30,6 @@ export async function findAccount(providerId: string, accountId: string) {
   return row;
 }
 
-export async function findCredentialAccount(playerId: string) {
-  const [row] = await db
-    .select()
-    .from(accounts)
-    .where(and(eq(accounts.userId, playerId), eq(accounts.providerId, "credential")))
-    .limit(1);
-  return row;
-}
-
-export async function setCredentialPassword(playerId: string, passwordHash: string): Promise<void> {
-  const existing = await findCredentialAccount(playerId);
-  if (existing) {
-    await db.update(accounts).set({ password: passwordHash }).where(eq(accounts.id, existing.id));
-    return;
-  }
-  await db.insert(accounts).values({
-    userId: playerId,
-    providerId: "credential",
-    accountId: playerId,
-    password: passwordHash,
-  });
-}
-
-export async function hasCredentialAccount(playerId: string): Promise<boolean> {
-  const [row] = await db
-    .select({ id: accounts.id })
-    .from(accounts)
-    .where(and(eq(accounts.userId, playerId), eq(accounts.providerId, "credential")))
-    .limit(1);
-  return Boolean(row);
-}
-
 export async function insertLoginExchangeCode(input: { codeHash: string; playerId: string; expiresAt: Date }) {
   await db
     .insert(loginExchangeCodes)
