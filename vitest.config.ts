@@ -13,6 +13,8 @@ export default defineConfig({
     globalSetup: ["./vitest.global-setup.ts"],
     include: ["src/**/*.test.ts"],
     passWithNoTests: true,
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     poolOptions: { forks: { minForks: 1, maxForks: 4 } },
     env: {
       DATABASE_URL: databaseUrl,

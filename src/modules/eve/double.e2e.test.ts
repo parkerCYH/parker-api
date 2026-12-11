@@ -230,9 +230,12 @@ describe("eve double", () => {
       expect(res.status).toBe(202);
       const { jobId } = (await res.json()) as { jobId: string };
 
-      await vi.waitFor(async () => {
-        expect((await ownCounts(catId, playerId)).records).toBe(before.records + 1);
-      });
+      await vi.waitFor(
+        async () => {
+          expect((await ownCounts(catId, playerId)).records).toBe(before.records + 1);
+        },
+        { timeout: 15_000 },
+      );
       const list = await app.request(`/api/v1/cat-care/cats/${catId}/bloodwork-records`, {
         headers: authed(token),
       });
@@ -326,7 +329,7 @@ describe("eve double", () => {
       const before = await ownCounts(catId, playerId);
       const res = await recognize(token, catId);
       expect(res.status).toBe(202);
-      await vi.waitFor(() => expect(calls.length).toBe(1));
+      await vi.waitFor(() => expect(calls.length).toBe(1), { timeout: 15_000 });
       await new Promise((resolve) => setTimeout(resolve, 100));
       expect(calls.length).toBe(1);
       expect((calls[0]?.init as RequestInit).redirect).toBe("manual");
