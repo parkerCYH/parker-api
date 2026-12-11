@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
-import { createCredentialPlayer, grantAccess, signInWithPassword } from "../auth/index.js";
+import { createSessionToken, createVerifiedPlayer, grantAccess } from "../auth/index.js";
 import { deletePlayerRowsById } from "../auth/testing.js";
 import { deletePlaceById, deletePlacesNamedLike, findPlaceRowsById, resetWeatherRuntimeForTest, useUpAllButLastRateLimitSlot } from "./testing.js";
 
@@ -63,12 +63,11 @@ describe("weather favorites routes", () => {
 
   async function newPlayer(withAccess = true) {
     const email = `weather-fav-${randomUUID()}@example.com`;
-    const password = randomUUID();
-    const player = await createCredentialPlayer({ email, name: "Weather Fav", password });
+    const player = await createVerifiedPlayer({ email, name: "Weather Fav" });
     playerIds.push(player.id);
     if (withAccess) await grantAccess(player.id, "weather.access");
-    const session = await signInWithPassword(email, password);
-    return { playerId: player.id, token: session?.sessionToken ?? "" };
+    const sessionToken = await createSessionToken(player.id);
+    return { playerId: player.id, token: sessionToken };
   }
 
   function call(path: string, method: string, token: string | undefined, body?: unknown) {
