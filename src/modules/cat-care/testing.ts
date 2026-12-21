@@ -13,6 +13,9 @@ import {
   messages,
   weightRecords, bloodworkJobs } from "./schema.js";
 
+export { createBloodworkJob, findBloodworkJob } from "./repository.js";
+export { handleBloodworkRecognitionCallback } from "./service.js";
+
 const EMPTY_ADVICE = { summary: "ok", findings: [], recommendedActions: [] } as never;
 
 export async function fillCatWithRecords(catId: string, playerId: string) {

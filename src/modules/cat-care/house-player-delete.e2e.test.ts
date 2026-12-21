@@ -22,7 +22,6 @@ import {
   listPlayerIds,
   listSessionIdsOfPlayers,
 } from "../auth/testing.js";
-import { createBloodworkJob, findBloodworkJob } from "./repository.js";
 import {
   addCatMember,
   addConfirmedBloodworkRow,
@@ -36,6 +35,8 @@ import {
   setCatChipPlayer,
   snapshotCatCareRows,
   type CatRecordKind,
+  createBloodworkJob,
+  findBloodworkJob,
 } from "./testing.js";
 
 const DELETE_PATH = "/api/v1/auth/house-player/delete";

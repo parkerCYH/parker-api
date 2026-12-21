@@ -8,8 +8,7 @@ import {
   cleanupCatCareRoutesAfterEach,
   cleanupCatCareRoutesAfterAll,
 } from "./routes.e2e.helpers.js";
-import { countProcessingBloodworkJobs } from "./testing.js";
-import { handleBloodworkRecognitionCallback } from "./service.js";
+import { countProcessingBloodworkJobs, handleBloodworkRecognitionCallback } from "./testing.js";
 
 const BASE = "/api/v1/cat-care";
 
