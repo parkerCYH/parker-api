@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../shared/db.js";
 import {
   bloodworkRecords,
@@ -146,4 +146,16 @@ export async function countProcessingBloodworkJobs(catId: string): Promise<numbe
     .from(bloodworkJobs)
     .where(and(eq(bloodworkJobs.catId, catId), eq(bloodworkJobs.status, "processing")));
   return rows.length;
+}
+
+export async function ageBloodworkJob(jobId: string, ageMs: number) {
+  const past = new Date(Date.now() - ageMs);
+  await db.update(bloodworkJobs).set({ createdAt: past, updatedAt: past }).where(eq(bloodworkJobs.id, jobId));
+}
+
+export async function listBloodworkJobColumns(): Promise<string[]> {
+  const columns = await db.execute(
+    sql`select column_name from information_schema.columns where table_schema = 'cat_care' and table_name = 'bloodwork_jobs' order by column_name`,
+  );
+  return columns.rows.map((row) => String(row.column_name));
 }
