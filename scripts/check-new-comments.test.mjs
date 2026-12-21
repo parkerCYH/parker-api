@@ -52,6 +52,7 @@ const failing = {
   "comment in empty block": ["a.ts", "export function f() {\n  // new\n}\n", 4],
   "comment in template expression": ["a.ts", "export const b = `${a /* new */}`;\n", 3],
   "comment at end of file": ["a.mjs", "\n// new\n", 4],
+  "doc comment at end of file": ["a.ts", "/** new */\n", 3],
 };
 
 for (const [name, [path, added, line]] of Object.entries(failing)) {

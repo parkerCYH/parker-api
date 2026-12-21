@@ -86,12 +86,11 @@ function findComments(path, text) {
   const jsxTexts = [];
   const collect = (found) => found?.forEach((range) => ranges.set(range.pos, range));
   const visit = (node) => {
-    if (node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode) return;
     if (node.kind === ts.SyntaxKind.JsxText) {
       jsxTexts.push(node);
       return;
     }
-    const children = node.getChildren(source);
+    const children = node.getChildren(source).filter((child) => !ts.isJSDoc(child));
     if (children.length === 0) {
       collect(ts.getLeadingCommentRanges(text, node.pos));
       collect(ts.getTrailingCommentRanges(text, node.end));
