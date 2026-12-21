@@ -7,11 +7,11 @@ import * as repo from "./repository.js";
 import { consumeBloodworkJob, createBloodworkJob } from "./bloodwork-jobs.js";
 import type { BloodworkValues, FluidSite, FluidType, Method, StoolType } from "./schema.js";
 
-// `?to=` 是日期(YYYY-MM-DD),`new Date(dateOnly)` 會解析成當天 UTC 00:00,而不是當天結束——
-// 直接拿去跟 timestamptz 欄位做 lte 比較會把當天 00:00 之後的紀錄全部濾掉。統一補上
-// 當天最後一毫秒,`from` 維持原樣(當天開始正好是 00:00,不需要調整)。
-function endOfDayUtc(dateOnly: string): Date {
-  return new Date(`${dateOnly}T23:59:59.999Z`);
+function taipeiDateRange(range?: { from?: string; to?: string }) {
+  return {
+    from: range?.from ? new Date(`${range.from}T00:00:00.000+08:00`) : undefined,
+    to: range?.to ? new Date(`${range.to}T23:59:59.999+08:00`) : undefined,
+  };
 }
 
 export async function createCat(
@@ -125,12 +125,8 @@ export async function recordBowelMovement(
   });
 }
 
-// 支援 ?from=&to= 日期區間篩選(ticket #24)。
 export async function listBowelMovements(catId: string, range?: { from?: string; to?: string }) {
-  return repo.listBowelMovements(catId, {
-    from: range?.from ? new Date(range.from) : undefined,
-    to: range?.to ? endOfDayUtc(range.to) : undefined,
-  });
+  return repo.listBowelMovements(catId, taipeiDateRange(range));
 }
 
 export type EditResult<T> =
@@ -189,12 +185,8 @@ export async function recordWeight(
   });
 }
 
-// 支援 ?from=&to= 日期區間篩選(ticket #24)。
 export async function listWeightRecords(catId: string, range?: { from?: string; to?: string }) {
-  return repo.listWeightRecords(catId, {
-    from: range?.from ? new Date(range.from) : undefined,
-    to: range?.to ? endOfDayUtc(range.to) : undefined,
-  });
+  return repo.listWeightRecords(catId, taipeiDateRange(range));
 }
 
 // PATCH /cats/{catId}/weight-records/{id}(ticket #23):只有當初 measured_by 本人能編輯。
@@ -257,12 +249,8 @@ export async function recordFluidInjection(
   });
 }
 
-// 支援 ?from=&to= 日期區間篩選(比照 bowel/weight)。
 export async function listFluidInjections(catId: string, range?: { from?: string; to?: string }) {
-  return repo.listFluidInjections(catId, {
-    from: range?.from ? new Date(range.from) : undefined,
-    to: range?.to ? endOfDayUtc(range.to) : undefined,
-  });
+  return repo.listFluidInjections(catId, taipeiDateRange(range));
 }
 
 type OtherFieldResolution =
@@ -403,12 +391,8 @@ export async function createDraftBloodworkRecord(
   });
 }
 
-// 支援 ?from=&to= 日期區間篩選(比照 bowel/weight/fluid)。
 export async function listBloodworkRecords(catId: string, range?: { from?: string; to?: string }) {
-  return repo.listBloodworkRecords(catId, {
-    from: range?.from ? new Date(range.from) : undefined,
-    to: range?.to ? endOfDayUtc(range.to) : undefined,
-  });
+  return repo.listBloodworkRecords(catId, taipeiDateRange(range));
 }
 
 export type UpdateBloodworkRecordResult = EditResult<
