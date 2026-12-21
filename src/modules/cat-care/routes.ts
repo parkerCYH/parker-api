@@ -1476,6 +1476,53 @@ catCareRoutes.openapi(bloodworkRecognitionCallbackRoute, async (c) => {
   return c.json({ ok: true }, 200);
 });
 
+const getBloodworkJobRoute = createRoute({
+  method: "get",
+  path: "/cats/{catId}/bloodwork-jobs/{jobId}",
+  tags: ["cat-care"],
+  summary: "Get the status of one photo-recognition job (caller must be a member)",
+  request: { params: z.object({ catId: z.string(), jobId: z.string() }) },
+  responses: {
+    200: {
+      description: "Job status",
+      content: {
+        "application/json": {
+          schema: z.object({
+            status: z.enum(["processing", "success", "failed"]),
+            bloodworkRecordId: z.string().nullable(),
+          }),
+        },
+      },
+    },
+    401: {
+      description: "Missing or invalid access token",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+    403: {
+      description: "Player lacks catCare.access",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+    404: {
+      description: "Cat not found, caller is not a member, or job does not belong to the cat",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+  },
+});
+
+catCareRoutes.openapi(getBloodworkJobRoute, async (c) => {
+  const auth = await authenticatePlayer(c);
+  if (!auth.ok) return c.json({ error: auth.error }, auth.status);
+
+  const { catId, jobId } = c.req.valid("param");
+  if (!(await service.isCatMember(catId, auth.playerId))) {
+    return c.json({ error: "not_found" }, 404);
+  }
+
+  const job = await service.getBloodworkJob(catId, jobId);
+  if (!job) return c.json({ error: "not_found" }, 404);
+  return c.json(job, 200);
+});
+
 const listCatPlayersRoute = createRoute({
   method: "get",
   path: "/cats/{catId}/players",

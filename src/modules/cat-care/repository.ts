@@ -3,6 +3,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { db, type DbTransaction } from "../../shared/db.js";
 import { HouseDeleteRejected } from "../../shared/house-delete-rejected.js";
 import {
+  bloodworkJobs,
   bloodworkRecords,
   bowelMovements,
   catPlayers,
@@ -302,8 +303,9 @@ export async function createBloodworkRecord(
     recordedAt: Date;
     status: BloodworkStatus;
   } & BloodworkValues,
+  executor: typeof db | DbTransaction = db,
 ) {
-  const [row] = await db.insert(bloodworkRecords).values(input).returning();
+  const [row] = await executor.insert(bloodworkRecords).values(input).returning();
   return row;
 }
 
@@ -463,6 +465,43 @@ export async function listMessagesForConversation(conversationId: string) {
     .orderBy(asc(messages.createdAt));
 }
 
+export async function createBloodworkJob(catId: string, requestedBy: string): Promise<string> {
+  const [row] = await db
+    .insert(bloodworkJobs)
+    .values({ catId, requestedBy, status: "processing" })
+    .returning({ id: bloodworkJobs.id });
+  return row!.id;
+}
+
+export async function findBloodworkJob(id: string) {
+  const [row] = await db.select().from(bloodworkJobs).where(eq(bloodworkJobs.id, id)).limit(1);
+  return row;
+}
+
+export async function deleteProcessingBloodworkJob(id: string): Promise<void> {
+  await db.delete(bloodworkJobs).where(and(eq(bloodworkJobs.id, id), eq(bloodworkJobs.status, "processing")));
+}
+
+export async function finishBloodworkJob(
+  id: string,
+  status: "success" | "failed",
+  createRecord?: (tx: DbTransaction, job: { catId: string; requestedBy: string }) => Promise<string>,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [job] = await tx
+      .update(bloodworkJobs)
+      .set({ status, updatedAt: new Date() })
+      .where(and(eq(bloodworkJobs.id, id), eq(bloodworkJobs.status, "processing")))
+      .returning({ catId: bloodworkJobs.catId, requestedBy: bloodworkJobs.requestedBy });
+    if (!job) return false;
+    if (createRecord) {
+      const bloodworkRecordId = await createRecord(tx, job);
+      await tx.update(bloodworkJobs).set({ bloodworkRecordId }).where(eq(bloodworkJobs.id, id));
+    }
+    return true;
+  });
+}
+
 export async function deleteCatCareDataForPlayersInTx(tx: DbTransaction, playerIds: string[]): Promise<string[]> {
   const memberships = await tx
     .selectDistinct({ catId: catPlayers.catId })
@@ -580,6 +619,7 @@ export async function deleteCatCareDataForPlayersInTx(tx: DbTransaction, playerI
   for (const id of ownAdviceIds) adviceIds.add(id);
   if (adviceIds.size > 0) await tx.delete(healthAdvice).where(inArray(healthAdvice.id, [...adviceIds]));
 
+  await tx.delete(bloodworkJobs).where(inArray(bloodworkJobs.requestedBy, playerIds));
   if (catIds.length > 0) await tx.delete(cats).where(inArray(cats.id, catIds));
   return catIds;
 }

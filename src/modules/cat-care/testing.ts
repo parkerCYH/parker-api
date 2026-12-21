@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../../shared/db.js";
 import {
   bloodworkRecords,
@@ -11,8 +11,7 @@ import {
   healthAdvice,
   healthAdviceBloodworkRecords,
   messages,
-  weightRecords,
-} from "./schema.js";
+  weightRecords, bloodworkJobs } from "./schema.js";
 
 const EMPTY_ADVICE = { summary: "ok", findings: [], recommendedActions: [] } as never;
 
@@ -136,4 +135,12 @@ export async function snapshotCatCareRows(playerIds: string[], catIds: string[])
         .where(inArray(messages.conversationId, conversationRows.length > 0 ? conversationRows.map((row) => row.id) : [randomUUID()])),
     ),
   };
+}
+
+export async function countProcessingBloodworkJobs(catId: string): Promise<number> {
+  const rows = await db
+    .select({ id: bloodworkJobs.id })
+    .from(bloodworkJobs)
+    .where(and(eq(bloodworkJobs.catId, catId), eq(bloodworkJobs.status, "processing")));
+  return rows.length;
 }

@@ -15,8 +15,8 @@ vi.mock("../../shared/env.js", async (importOriginal) => {
 import app from "../../app.js";
 import { evaluateEveDoubleGate } from "../../shared/house-player-gate.js";
 import { deletePlayerRowsById } from "../auth/testing.js";
-import { cleanupCatCareRows, findCatIdsOfPlayers } from "../cat-care/testing.js";
-import { countCatCareActivity, pendingBloodworkJobCount } from "../cat-care/index.js";
+import { cleanupCatCareRows, countProcessingBloodworkJobs, findCatIdsOfPlayers } from "../cat-care/testing.js";
+import { countCatCareActivity } from "../cat-care/index.js";
 import { pingEve } from "./client.js";
 import { DOUBLE_BLOODWORK_VALUES, DOUBLE_CHAT_CHUNKS, DOUBLE_HEALTH_ADVICE } from "./double.js";
 
@@ -143,7 +143,7 @@ function recognize(token: string, catId: string) {
 }
 
 async function ownCounts(catId: string, playerId: string) {
-  return { ...(await countCatCareActivity(catId, playerId)), jobs: pendingBloodworkJobCount() };
+  return { ...(await countCatCareActivity(catId, playerId)), jobs: await countProcessingBloodworkJobs(catId) };
 }
 
 function eveCalls() {

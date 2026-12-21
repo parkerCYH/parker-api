@@ -4,7 +4,6 @@ import type { ChatCatCareData } from "../eve/index.js";
 import type { DbTransaction } from "../../shared/db.js";
 import { env } from "../../shared/env.js";
 import * as repo from "./repository.js";
-import { consumeBloodworkJob, createBloodworkJob } from "./bloodwork-jobs.js";
 import type { BloodworkValues, FluidSite, FluidType, Method, StoolType } from "./schema.js";
 
 function taipeiDateRange(range?: { from?: string; to?: string }) {
@@ -380,6 +379,7 @@ export async function createDraftBloodworkRecord(
   catId: string,
   playerId: string,
   input: { recordedAt?: string } & BloodworkValues,
+  tx?: DbTransaction,
 ) {
   const { recordedAt, ...values } = input;
   return repo.createBloodworkRecord({
@@ -388,7 +388,7 @@ export async function createDraftBloodworkRecord(
     recordedAt: recordedAt ? new Date(recordedAt) : new Date(),
     status: "draft",
     ...values,
-  });
+  }, tx);
 }
 
 export async function listBloodworkRecords(catId: string, range?: { from?: string; to?: string }) {
@@ -421,11 +421,10 @@ export async function updateBloodworkRecord(
   return { kind: "ok", record: updated };
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export type StartBloodworkRecognitionResult = { kind: "ok"; jobId: string } | { kind: "eve_unreachable" };
 
-// POST /cats/{catId}/bloodwork-records/recognize(票 20):發起照片辨識作業。自己產生 job id、
-// 記住 catId/playerId(見 bloodwork-jobs.ts),組出帶 job id 的 callback URL 一起交給 eve
-// (票 08 定案的作業關聯方式)。eve 沒接受這個作業(網路錯誤或非 2xx)時,不留下孤兒 job。
 export async function startBloodworkRecognition(
   catId: string,
   playerId: string,
@@ -435,12 +434,12 @@ export async function startBloodworkRecognition(
   if (isEveDoubleEnabled()) {
     assertEveDoubleRecognitionReady(new URL(callbackPath, env.PARKER_API_BASE_URL).toString());
   }
-  const jobId = createBloodworkJob(catId, playerId);
+  const jobId = await repo.createBloodworkJob(catId, playerId);
   const callbackUrl = new URL(`${callbackPath}/${jobId}`, env.PARKER_API_BASE_URL).toString();
 
   const result = await requestBloodworkRecognition({ photo, jobId, callbackUrl });
   if (!result.ok) {
-    consumeBloodworkJob(jobId);
+    await repo.deleteProcessingBloodworkJob(jobId);
     return { kind: "eve_unreachable" };
   }
 
@@ -453,20 +452,28 @@ export type BloodworkRecognitionCallbackPayload =
 
 export type HandleBloodworkRecognitionCallbackResult = { kind: "ok" } | { kind: "unknown_job" };
 
-// eve → parker-api callback(票 20):success 時把票 08 定案的結構化數據透過 createDraftBloodworkRecord
-// 寫入 draft 紀錄;failed 時不寫入任何東西,交由使用者改走手動填寫入口(票 08 定案)。
 export async function handleBloodworkRecognitionCallback(
   jobId: string,
   payload: BloodworkRecognitionCallbackPayload,
 ): Promise<HandleBloodworkRecognitionCallbackResult> {
-  const job = consumeBloodworkJob(jobId);
-  if (!job) return { kind: "unknown_job" };
+  if (!UUID_PATTERN.test(jobId)) return { kind: "unknown_job" };
 
-  if (payload.status === "success") {
-    await createDraftBloodworkRecord(job.catId, job.playerId, payload.data);
-  }
+  const finished =
+    payload.status === "success"
+      ? await repo.finishBloodworkJob(jobId, "success", async (tx, job) => {
+          const record = await createDraftBloodworkRecord(job.catId, job.requestedBy, payload.data, tx);
+          return record!.id;
+        })
+      : await repo.finishBloodworkJob(jobId, "failed");
 
-  return { kind: "ok" };
+  return finished ? { kind: "ok" } : { kind: "unknown_job" };
+}
+
+export async function getBloodworkJob(catId: string, jobId: string) {
+  if (!UUID_PATTERN.test(jobId)) return undefined;
+  const job = await repo.findBloodworkJob(jobId);
+  if (!job || job.catId !== catId) return undefined;
+  return { status: job.status, bloodworkRecordId: job.bloodworkRecordId };
 }
 
 // DELETE /cats/{catId}/bloodwork-records/{id}(票 18):hard delete,限 recorded_by 本人。

@@ -3,6 +3,7 @@ import {
   boolean,
   date,
   doublePrecision,
+  index,
   integer,
   jsonb,
   pgSchema,
@@ -199,6 +200,30 @@ export const healthAdviceBloodworkRecords = catCareSchema.table(
       .references(() => bloodworkRecords.id, { onDelete: "cascade" }),
   },
   (table) => [primaryKey({ columns: [table.healthAdviceId, table.bloodworkRecordId] })],
+);
+
+export type BloodworkJobStatus = "processing" | "success" | "failed";
+
+export const bloodworkJobs = catCareSchema.table(
+  "bloodwork_jobs",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    catId: uuid("cat_id")
+      .notNull()
+      .references(() => cats.id, { onDelete: "cascade" }),
+    requestedBy: uuid("requested_by").notNull(),
+    status: text("status").notNull().$type<BloodworkJobStatus>(),
+    bloodworkRecordId: uuid("bloodwork_record_id").references(() => bloodworkRecords.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("bloodwork_jobs_cat_id_idx").on(table.catId),
+    index("bloodwork_jobs_requested_by_idx").on(table.requestedBy),
+    index("bloodwork_jobs_bloodwork_record_id_idx").on(table.bloodworkRecordId),
+  ],
 );
 
 export type MessageRole = "user" | "assistant";

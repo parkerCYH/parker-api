@@ -22,7 +22,7 @@ import {
   listPlayerIds,
   listSessionIdsOfPlayers,
 } from "../auth/testing.js";
-import { createBloodworkJob, consumeBloodworkJob, pendingBloodworkJobCount } from "./bloodwork-jobs.js";
+import { createBloodworkJob, findBloodworkJob } from "./repository.js";
 import {
   addCatMember,
   addConfirmedBloodworkRow,
@@ -358,15 +358,14 @@ describe("House Player delete: pending recognition job", () => {
     const other = await createHousePlayer();
     const catId = await createCat(player);
     await fillCat(catId, player.playerId);
-    const doomedJob = createBloodworkJob(catId, player.playerId);
-    const survivingJob = createBloodworkJob(randomUUID(), other.playerId);
-    const pendingBefore = pendingBloodworkJobCount();
+    const otherCatId = await createCat(other);
+    const doomedJob = await createBloodworkJob(catId, player.playerId);
+    const survivingJob = await createBloodworkJob(otherCatId, other.playerId);
 
     const res = await json(DELETE_PATH, { playerIds: [player.playerId] });
     expect(res.status).toBe(200);
-    expect(pendingBloodworkJobCount()).toBe(pendingBefore - 1);
-    expect(consumeBloodworkJob(doomedJob)).toBeUndefined();
-    expect(consumeBloodworkJob(survivingJob)).toBeDefined();
+    expect(await findBloodworkJob(doomedJob)).toBeUndefined();
+    expect(await findBloodworkJob(survivingJob)).toBeDefined();
 
     const late = await app.request(`/api/v1/cat-care/eve-callback/bloodwork-recognition/${doomedJob}`, {
       method: "POST",
