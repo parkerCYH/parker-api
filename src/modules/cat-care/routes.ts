@@ -255,13 +255,13 @@ const taipeiDateFormat = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 
+// PATCH /cats/{catId}(票 07,定案見票 06 Answer #3):birthdate 改用嚴格日期格式驗證,
+// 並禁止未來日期。POST /cats 是否同步補強留給後續票處理,不在本票範圍。
 const nonFutureDateSchema = z.string().date().refine(
   (value) => value <= taipeiDateFormat.format(new Date()),
   { message: "birthdate must not be in the future" },
 );
 
-// PATCH /cats/{catId}(票 07,定案見票 06 Answer #3):birthdate 改用嚴格日期格式驗證,
-// 並禁止未來日期。POST /cats 是否同步補強留給後續票處理,不在本票範圍。
 const updateCatBodySchema = z.object({
   name: z.string().min(1).optional(),
   birthdate: nonFutureDateSchema.optional(),
