@@ -4,7 +4,7 @@ import type { ChatCatCareData } from "../eve/index.js";
 import type { DbTransaction } from "../../shared/db.js";
 import { env } from "../../shared/env.js";
 import * as repo from "./repository.js";
-import type { BloodworkValues, FluidSite, FluidType, Method, StoolType } from "./schema.js";
+import type { BloodworkValues, FluidSite, FluidType, Method, StoolType, VomitType } from "./schema.js";
 
 function taipeiDateRange(range?: { from?: string; to?: string }) {
   return {
@@ -356,6 +356,71 @@ export async function deleteFluidInjection(
   return { kind: "ok" };
 }
 
+export async function recordVomit(
+  catId: string,
+  playerId: string,
+  input: { recordedAt?: string; vomitType: VomitType; vomitTypeOther?: string; notes?: string },
+) {
+  return repo.createVomitRecord({
+    ...input,
+    catId,
+    recordedBy: playerId,
+    recordedAt: input.recordedAt ? new Date(input.recordedAt) : new Date(),
+  });
+}
+
+export async function listVomitRecords(catId: string, range?: { from?: string; to?: string }) {
+  return repo.listVomitRecords(catId, taipeiDateRange(range));
+}
+
+export type UpdateVomitRecordResult =
+  | { kind: "ok"; record: Awaited<ReturnType<typeof repo.updateVomitRecord>> }
+  | { kind: "not_found" }
+  | { kind: "forbidden" }
+  | { kind: "invalid"; message: string };
+
+export async function updateVomitRecord(
+  catId: string,
+  recordId: string,
+  playerId: string,
+  input: { recordedAt?: string; vomitType?: VomitType; vomitTypeOther?: string; notes?: string },
+): Promise<UpdateVomitRecordResult> {
+  const record = await repo.findVomitRecordById(recordId);
+  if (!record || record.catId !== catId) return { kind: "not_found" };
+  if (record.recordedBy !== playerId) return { kind: "forbidden" };
+
+  const vomitTypeResolution = resolveOtherField({
+    enumChanging: input.vomitType !== undefined,
+    isOther: (input.vomitType ?? record.vomitType) === "other",
+    inputOther: input.vomitTypeOther,
+    existingOther: record.vomitTypeOther,
+    fieldLabel: "vomitTypeOther",
+  });
+  if (vomitTypeResolution.kind === "invalid") return vomitTypeResolution;
+
+  const patch = {
+    ...(input.recordedAt !== undefined ? { recordedAt: new Date(input.recordedAt) } : {}),
+    ...(input.vomitType !== undefined ? { vomitType: input.vomitType } : {}),
+    ...(vomitTypeResolution.patch !== undefined ? { vomitTypeOther: vomitTypeResolution.patch } : {}),
+    ...(input.notes !== undefined ? { notes: input.notes } : {}),
+  };
+  if (Object.keys(patch).length === 0) return { kind: "ok", record };
+  return { kind: "ok", record: await repo.updateVomitRecord(recordId, patch) };
+}
+
+export async function deleteVomitRecord(
+  catId: string,
+  recordId: string,
+  playerId: string,
+): Promise<DeleteResult> {
+  const record = await repo.findVomitRecordById(recordId);
+  if (!record || record.catId !== catId) return { kind: "not_found" };
+  if (record.recordedBy !== playerId) return { kind: "forbidden" };
+
+  await repo.deleteVomitRecord(recordId);
+  return { kind: "ok" };
+}
+
 // POST /cats/{catId}/bloodwork-records(票 18):手動填寫入口,不經過 draft,建立時直接是
 // confirmed(票 13 定案)。
 export async function recordBloodworkRecord(
@@ -607,11 +672,12 @@ export async function listMessages(catId: string, conversationId: string): Promi
 // 票 24:把一隻貓的全部 cat-care 資料(不限驗血)蒐集成 eve 聊天 context 需要的形狀
 // (票 15 定案:每輪全部塞入,不做篩選/摘要)。範圍不套用 ?from=&to=,固定撈全部歷史。
 async function gatherCatCareData(catId: string): Promise<ChatCatCareData> {
-  const [cat, bowelMovementRows, weightRecordRows, fluidInjectionRows, bloodworkRecordRows] = await Promise.all([
+  const [cat, bowelMovementRows, weightRecordRows, fluidInjectionRows, vomitRecordRows, bloodworkRecordRows] = await Promise.all([
     repo.findCatById(catId),
     repo.listBowelMovements(catId),
     repo.listWeightRecords(catId),
     repo.listFluidInjections(catId),
+    repo.listVomitRecords(catId),
     repo.listBloodworkRecords(catId),
   ]);
 
@@ -620,6 +686,7 @@ async function gatherCatCareData(catId: string): Promise<ChatCatCareData> {
     bowelMovements: bowelMovementRows.map(({ id, catId, recordedBy, ...rest }) => rest),
     weightRecords: weightRecordRows.map(({ id, catId, measuredBy, ...rest }) => rest),
     fluidInjections: fluidInjectionRows.map(({ id, catId, injectedBy, ...rest }) => rest),
+    vomitRecords: vomitRecordRows.map(({ id, catId, recordedBy, ...rest }) => rest),
     bloodworkRecords: bloodworkRecordRows.map(({ id, catId, recordedBy, ...rest }) => rest),
   };
 }

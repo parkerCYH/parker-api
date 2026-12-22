@@ -148,6 +148,13 @@
       "when": 1797894645330,
       "tag": "0020_good_red_shift",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797948837370,
+      "tag": "0021_bored_skullbuster",
+      "breakpoints": true
     }
   ]
 }

@@ -9,6 +9,7 @@ export {
   listCatCarePlayers,
   listCatsForPlayer,
   listFluidInjections,
+  listVomitRecords,
   listWeightRecords,
 } from "./service.js";
 export type { BloodworkValues, HealthAdviceContent } from "./schema.js";

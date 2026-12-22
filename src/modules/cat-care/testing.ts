@@ -11,6 +11,7 @@ import {
   healthAdvice,
   healthAdviceBloodworkRecords,
   messages,
+  vomitRecords,
   weightRecords, bloodworkJobs } from "./schema.js";
 
 export { createBloodworkJob, findBloodworkJob } from "./repository.js";
@@ -25,6 +26,7 @@ export async function fillCatWithRecords(catId: string, playerId: string) {
   await db
     .insert(fluidInjections)
     .values({ catId, injectedBy: playerId, injectedAt: now, site: "left_shoulder", volumeMl: 100, fluidType: "lrs" } as never);
+  await db.insert(vomitRecords).values({ catId, recordedBy: playerId, recordedAt: now, vomitType: "hairball" });
   const [record] = await db
     .insert(bloodworkRecords)
     .values({ catId, recordedBy: playerId, recordedAt: now, status: "confirmed", glu: 90 })
@@ -36,7 +38,7 @@ export async function fillCatWithRecords(catId: string, playerId: string) {
   return { catId, recordId: record!.id, adviceId: advice!.id, conversationId: conversation!.id };
 }
 
-export type CatRecordKind = "bowel" | "weight" | "fluid" | "conversation" | "blood" | "chip";
+export type CatRecordKind = "bowel" | "weight" | "fluid" | "vomit" | "conversation" | "blood" | "chip";
 
 export async function addOneCatRecord(kind: CatRecordKind, catId: string, playerId: string) {
   const now = new Date();
@@ -47,6 +49,7 @@ export async function addOneCatRecord(kind: CatRecordKind, catId: string, player
       .insert(fluidInjections)
       .values({ catId, injectedBy: playerId, injectedAt: now, site: "left_shoulder", volumeMl: 100, fluidType: "lrs" } as never);
   }
+  if (kind === "vomit") await db.insert(vomitRecords).values({ catId, recordedBy: playerId, recordedAt: now, vomitType: "hairball" });
   if (kind === "conversation") await db.insert(conversations).values({ catId, createdBy: playerId });
   if (kind === "blood") {
     await db.insert(bloodworkRecords).values({ catId, recordedBy: playerId, recordedAt: now, status: "confirmed", glu: 90 });
@@ -128,6 +131,7 @@ export async function snapshotCatCareRows(playerIds: string[], catIds: string[])
     bowel: await pick(db.select({ id: bowelMovements.id }).from(bowelMovements).where(inArray(bowelMovements.catId, catIds))),
     weight: await pick(db.select({ id: weightRecords.id }).from(weightRecords).where(inArray(weightRecords.catId, catIds))),
     fluid: await pick(db.select({ id: fluidInjections.id }).from(fluidInjections).where(inArray(fluidInjections.catId, catIds))),
+    vomit: await pick(db.select({ id: vomitRecords.id }).from(vomitRecords).where(inArray(vomitRecords.catId, catIds))),
     blood: await pick(db.select({ id: bloodworkRecords.id }).from(bloodworkRecords).where(inArray(bloodworkRecords.catId, catIds))),
     advice: [...new Set([...linkedAdvice, ...ownAdvice].map((row) => row.id))].sort(),
     conversations: conversationRows.map((row) => row.id).sort(),

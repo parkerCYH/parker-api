@@ -16,6 +16,7 @@ import {
   listBowelMovements,
   listCatCarePlayers,
   listFluidInjections,
+  listVomitRecords,
   listWeightRecords,
 } from "../cat-care/index.js";
 import {
@@ -477,6 +478,17 @@ const weightRecordSchema = z.object({
   createdAt: z.string(),
 });
 
+const vomitRecordSchema = z.object({
+  id: z.string().uuid(),
+  catId: z.string().uuid(),
+  recordedBy: z.string().uuid(),
+  recordedAt: z.string(),
+  vomitType: z.string(),
+  vomitTypeOther: z.string().nullable().optional(),
+  notes: z.string().nullable().optional(),
+  createdAt: z.string(),
+});
+
 const fluidInjectionSchema = z.object({
   id: z.string().uuid(),
   catId: z.string().uuid(),
@@ -655,6 +667,45 @@ adminRoutes.openapi(catCareCatFluidInjectionsRoute, async (c) => {
   }
 
   const records = await listFluidInjections(catId);
+  return c.json(records, 200);
+});
+
+const catCareCatVomitRecordsRoute = createRoute({
+  method: "get",
+  path: "/cat-care/cats/{catId}/vomit-records",
+  tags: ["admin"],
+  summary: "Gateway: a cat's vomit history (requires admin.catCare.viewAll)",
+  request: { params: catIdParamSchema },
+  responses: {
+    200: {
+      description: "History",
+      content: { "application/json": { schema: z.array(vomitRecordSchema) } },
+    },
+    401: {
+      description: "Missing or invalid caller access token",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+    403: {
+      description: "Caller lacks admin.catCare.viewAll",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+    404: {
+      description: "Cat not found",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+  },
+});
+
+adminRoutes.openapi(catCareCatVomitRecordsRoute, async (c) => {
+  const guard = await requireCatCareViewer(c);
+  if (!guard.ok) return c.json({ error: guard.error }, guard.status);
+
+  const { catId } = c.req.valid("param");
+  if (!(await getCat(catId))) {
+    return c.json({ error: "not_found" }, 404);
+  }
+
+  const records = await listVomitRecords(catId);
   return c.json(records, 200);
 });
 

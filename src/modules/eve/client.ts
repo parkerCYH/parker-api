@@ -74,6 +74,7 @@ export type ChatCatCareData = {
   bowelMovements: unknown[];
   weightRecords: unknown[];
   fluidInjections: unknown[];
+  vomitRecords: unknown[];
   bloodworkRecords: unknown[];
 };
 

@@ -172,6 +172,7 @@ describe("House Player delete: data removal", () => {
     expect(before.bowel).toHaveLength(1);
     expect(before.weight).toHaveLength(1);
     expect(before.fluid).toHaveLength(1);
+    expect(before.vomit).toHaveLength(1);
     expect(before.blood).toHaveLength(1);
     expect(before.advice).toHaveLength(1);
     expect(before.messages).toHaveLength(1);
@@ -219,7 +220,7 @@ describe("House Player delete: data removal", () => {
 });
 
 describe("House Player delete: shared data", () => {
-  const kinds: DataKind[] = ["bowel", "weight", "fluid", "conversation", "blood", "chip"];
+  const kinds: DataKind[] = ["bowel", "weight", "fluid", "vomit", "conversation", "blood", "chip"];
 
   it.each(kinds)("rejects when the Player left %s data on a cat outside the request", async (kind) => {
     const victim = await createHousePlayer();

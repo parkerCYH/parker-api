@@ -21,6 +21,7 @@ export type StoolType = "normal" | "hard" | "soft" | "watery" | "bloody" | "muco
 export type Method = "catScale" | "holdAndSubtract" | "other";
 export type FluidSite = "left" | "right" | "nape" | "other";
 export type FluidType = "normalSaline" | "lactatedRingers" | "other";
+export type VomitType = "hairball" | "food" | "liquid" | "bile" | "bloody" | "other";
 // AI 辨識結果先落地為 draft,人工於 read-only/edit 兩態表單確認或修改後才轉為 confirmed
 // (票 09 定案);手動填寫入口不經過 draft,建立時直接是 confirmed(票 13 定案)。
 export type BloodworkStatus = "draft" | "confirmed";
@@ -102,6 +103,21 @@ export const fluidInjections = catCareSchema.table("fluid_injections", {
   volumeMl: integer("volume_ml").notNull(),
   fluidType: text("fluid_type").notNull().$type<FluidType>(),
   fluidTypeOther: text("fluid_type_other"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const vomitRecords = catCareSchema.table("vomit_records", {
+  id: uuid("id")
+    .primaryKey()
+    .$defaultFn(() => randomUUID()),
+  catId: uuid("cat_id")
+    .notNull()
+    .references(() => cats.id, { onDelete: "cascade" }),
+  recordedBy: uuid("recorded_by").notNull(),
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull(),
+  vomitType: text("vomit_type").notNull().$type<VomitType>(),
+  vomitTypeOther: text("vomit_type_other"),
   notes: text("notes"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

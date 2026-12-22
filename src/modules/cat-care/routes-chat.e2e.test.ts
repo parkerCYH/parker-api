@@ -165,6 +165,11 @@ describe("cat-care routes", () => {
     it("streams eve's reply back chunk by chunk and forwards the shared key + cat-care data", async () => {
       const cat = await createCat("Chat Stream Cat");
       await createBloodworkRecord(cat.id, 105.5);
+      await app.request(`/api/v1/cat-care/cats/${cat.id}/vomit-records`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${authorizedToken}` },
+        body: JSON.stringify({ vomitType: "bile", notes: "before breakfast" }),
+      });
       const conversation = (await (await createConversation(cat.id, authorizedToken)).json()) as ConversationResponse;
       const calls = stubEveChatFetch("accept", ["Hello", " world"]);
 
@@ -175,6 +180,10 @@ describe("cat-care routes", () => {
       expect(calls).toHaveLength(1);
       expect(calls[0].sharedKey).toBe(env.PARKER_TO_EVE_KEY);
       expect(calls[0].catCareData.cat.name).toBe("Chat Stream Cat");
+      const sent = calls[0].catCareData as unknown as { vomitRecords: Array<Record<string, unknown>> };
+      expect(sent.vomitRecords).toHaveLength(1);
+      expect(sent.vomitRecords[0]).toMatchObject({ vomitType: "bile", notes: "before breakfast" });
+      for (const key of ["id", "catId", "recordedBy"]) expect(sent.vomitRecords[0]).not.toHaveProperty(key);
       expect(calls[0].messages).toEqual([{ role: "user", content: "How is my cat doing?" }]);
     });
 

@@ -123,6 +123,15 @@ describe("admin routes gateway", () => {
       headers: { "content-type": "application/json", ...playerAuthHeader },
       body: JSON.stringify({ weightGrams: 4300 }),
     });
+    await app.request(`/api/v1/cat-care/cats/${cat.id}/vomit-records`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...playerAuthHeader },
+      body: JSON.stringify({ vomitType: "liquid" }),
+    });
+    const vomitRes = await app.request(`/api/v1/admin/cat-care/cats/${cat.id}/vomit-records`, { headers: adminAuthHeader });
+    expect(vomitRes.status).toBe(200);
+    expect(await vomitRes.json()).toMatchObject([{ vomitType: "liquid" }]);
+
     await app.request(`/api/v1/cat-care/cats/${cat.id}/fluid-injections`, {
       method: "POST",
       headers: { "content-type": "application/json", ...playerAuthHeader },
@@ -300,6 +309,7 @@ describe("admin routes gateway", () => {
       app.request(`/api/v1/admin/cat-care/cats/${someId}`, { headers: authHeader }),
       app.request(`/api/v1/admin/cat-care/cats/${someId}/bowel-movements`, { headers: authHeader }),
       app.request(`/api/v1/admin/cat-care/cats/${someId}/weight-records`, { headers: authHeader }),
+      app.request(`/api/v1/admin/cat-care/cats/${someId}/vomit-records`, { headers: authHeader }),
       app.request("/api/v1/admin/cat-care/players", { headers: authHeader }),
       app.request(`/api/v1/admin/cat-care/players/${someId}`, { headers: authHeader }),
     ]);

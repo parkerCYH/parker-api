@@ -13,6 +13,7 @@ import {
   healthAdvice,
   healthAdviceBloodworkRecords,
   messages,
+  vomitRecords,
   weightRecords,
 } from "./schema.js";
 import type {
@@ -24,6 +25,7 @@ import type {
   MessageRole,
   Method,
   StoolType,
+  VomitType,
 } from "./schema.js";
 
 export async function createCat(input: {
@@ -240,6 +242,52 @@ export async function updateWeightRecord(
 // DELETE /cats/{catId}/weight-records/{id}(ticket #25):hard delete,單筆紀錄打錯直接刪。
 export async function deleteWeightRecord(id: string): Promise<void> {
   await db.delete(weightRecords).where(eq(weightRecords.id, id));
+}
+
+export async function createVomitRecord(input: {
+  catId: string;
+  recordedBy: string;
+  recordedAt: Date;
+  vomitType: VomitType;
+  vomitTypeOther?: string;
+  notes?: string;
+}) {
+  const [row] = await db.insert(vomitRecords).values(input).returning();
+  return row!;
+}
+
+export async function listVomitRecords(catId: string, range?: { from?: Date; to?: Date }) {
+  const conditions = [eq(vomitRecords.catId, catId)];
+  if (range?.from) conditions.push(gte(vomitRecords.recordedAt, range.from));
+  if (range?.to) conditions.push(lte(vomitRecords.recordedAt, range.to));
+
+  return db
+    .select()
+    .from(vomitRecords)
+    .where(and(...conditions))
+    .orderBy(desc(vomitRecords.recordedAt));
+}
+
+export async function findVomitRecordById(id: string) {
+  const [row] = await db.select().from(vomitRecords).where(eq(vomitRecords.id, id)).limit(1);
+  return row;
+}
+
+export async function updateVomitRecord(
+  id: string,
+  patch: {
+    recordedAt?: Date;
+    vomitType?: VomitType;
+    vomitTypeOther?: string | null;
+    notes?: string;
+  },
+) {
+  const [row] = await db.update(vomitRecords).set(patch).where(eq(vomitRecords.id, id)).returning();
+  return row!;
+}
+
+export async function deleteVomitRecord(id: string): Promise<void> {
+  await db.delete(vomitRecords).where(eq(vomitRecords.id, id));
 }
 
 export async function createFluidInjection(input: {
@@ -544,6 +592,11 @@ export async function deleteCatCareDataForPlayersInTx(tx: DbTransaction, playerI
       .where(and(inArray(fluidInjections.injectedBy, playerIds), outsideCats(fluidInjections)))
       .limit(1),
     tx
+      .select({ id: vomitRecords.id })
+      .from(vomitRecords)
+      .where(and(inArray(vomitRecords.recordedBy, playerIds), outsideCats(vomitRecords)))
+      .limit(1),
+    tx
       .select({ id: conversations.id })
       .from(conversations)
       .where(and(inArray(conversations.createdBy, playerIds), outsideCats(conversations)))
@@ -575,6 +628,11 @@ export async function deleteCatCareDataForPlayersInTx(tx: DbTransaction, playerI
         .select({ id: fluidInjections.id })
         .from(fluidInjections)
         .where(and(inArray(fluidInjections.catId, catIds), notInArray(fluidInjections.injectedBy, playerIds)))
+        .limit(1),
+      tx
+        .select({ id: vomitRecords.id })
+        .from(vomitRecords)
+        .where(and(inArray(vomitRecords.catId, catIds), notInArray(vomitRecords.recordedBy, playerIds)))
         .limit(1),
       tx
         .select({ id: conversations.id })

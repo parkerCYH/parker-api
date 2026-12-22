@@ -85,6 +85,7 @@ describe("eve 連線層例外(fetch 本身 throw,不是回傳非 2xx)", () => {
         bowelMovements: [],
         weightRecords: [],
         fluidInjections: [],
+        vomitRecords: [],
         bloodworkRecords: [],
       },
       messages: [{ role: "user", content: "hi" }],
