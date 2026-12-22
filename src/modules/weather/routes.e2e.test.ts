@@ -1,8 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
+import { env } from "../../shared/env.js";
 import { HOURLY_REQUEST_LIMIT } from "./rate-limit.js";
 import { deletePlaceById, deletePlacesNamedLike, findPlaceRowsById, openMeteoBody, resetWeatherRuntimeForTest, useUpAllButLastRateLimitSlot } from "./testing.js";
+
+vi.mock("../../shared/env.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../shared/env.js")>();
+  return { env: { ...actual.env } };
+});
+
+const mutableEnv = env as { -readonly [K in keyof typeof env]: (typeof env)[K] };
 
 const ip = () => ({ "x-forwarded-for": `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` });
 
@@ -51,6 +59,27 @@ describe("weather routes", () => {
     const second = await app.request("/api/v1/weather/forecast?latitude=25.03&longitude=121.56", { headers: ip() });
     expect(((await second.json()) as { cached: boolean }).cached).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  async function requestedForecastUrl(configured: string | undefined) {
+    mutableEnv.OPEN_METEO_URL = configured;
+    fetchMock.mockImplementation(async () => Response.json(openMeteoBody));
+    const res = await app.request("/api/v1/weather/forecast?latitude=25.03&longitude=121.56", { headers: ip() });
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    return new URL(fetchMock.mock.calls[0]![0]);
+  }
+
+  it("requests the real Open-Meteo URL when OPEN_METEO_URL is not set", async () => {
+    const url = await requestedForecastUrl(undefined);
+    expect(`${url.origin}${url.pathname}`).toBe("https://api.open-meteo.com/v1/forecast");
+  });
+
+  it("requests the configured OPEN_METEO_URL with the queried coordinates", async () => {
+    const url = await requestedForecastUrl("http://127.0.0.1:3212/v1/forecast");
+    expect(`${url.origin}${url.pathname}`).toBe("http://127.0.0.1:3212/v1/forecast");
+    expect(url.searchParams.get("latitude")).toBe("25.03");
+    expect(url.searchParams.get("longitude")).toBe("121.56");
   });
 
   it("retries Open-Meteo after a failure", async () => {
