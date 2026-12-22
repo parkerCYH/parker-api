@@ -743,3 +743,24 @@ export async function sendMessage(
 export async function deleteCatCareDataForPlayers(tx: DbTransaction, playerIds: string[]): Promise<string[]> {
   return repo.deleteCatCareDataForPlayersInTx(tx, playerIds);
 }
+
+export async function getTimeline(catId: string, range: { from: string; to: string }) {
+  const from = new Date(`${range.from}T00:00:00.000+08:00`);
+  const to = new Date(`${range.to}T23:59:59.999+08:00`);
+  const [[bowel, vomit, fluid, weight, bloodwork], previousTime] = await Promise.all([
+    repo.listTimelineRecords(catId, from, to),
+    repo.findLatestRecordTimeBefore(catId, from),
+  ]);
+
+  const items = [
+    ...bowel.map((row) => ({ ...row, type: "bowel" as const })),
+    ...vomit.map((row) => ({ ...row, type: "vomit" as const })),
+    ...fluid.map((row) => ({ ...row, type: "fluid" as const })),
+    ...weight.map((row) => ({ ...row, type: "weight" as const })),
+    ...bloodwork.map((row) => ({ ...row, type: "bloodwork" as const })),
+  ]
+    .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())
+    .map((item) => ({ ...item, occurredAt: item.occurredAt.toISOString() }));
+
+  return { items, previousTime };
+}

@@ -72,7 +72,7 @@ export const bowelMovements = catCareSchema.table("bowel_movements", {
   isAbnormal: boolean("is_abnormal").notNull().default(false),
   notes: text("notes"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => [index("bowel_movements_cat_id_recorded_at_idx").on(table.catId, table.recordedAt)]);
 
 export const weightRecords = catCareSchema.table("weight_records", {
   id: uuid("id")
@@ -87,7 +87,7 @@ export const weightRecords = catCareSchema.table("weight_records", {
   method: text("method").$type<Method>(),
   notes: text("notes"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => [index("weight_records_cat_id_measured_at_idx").on(table.catId, table.measuredAt)]);
 
 export const fluidInjections = catCareSchema.table("fluid_injections", {
   id: uuid("id")
@@ -105,7 +105,7 @@ export const fluidInjections = catCareSchema.table("fluid_injections", {
   fluidTypeOther: text("fluid_type_other"),
   notes: text("notes"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => [index("fluid_injections_cat_id_injected_at_idx").on(table.catId, table.injectedAt)]);
 
 export const vomitRecords = catCareSchema.table("vomit_records", {
   id: uuid("id")
@@ -120,7 +120,7 @@ export const vomitRecords = catCareSchema.table("vomit_records", {
   vomitTypeOther: text("vomit_type_other"),
   notes: text("notes"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => [index("vomit_records_cat_id_recorded_at_idx").on(table.catId, table.recordedAt)]);
 
 // 34 項驗血欄位(票 04 定案):生化 Catalyst One 面板 17 項 + CBC 血球面板 17 項,全部選填、
 // 只存數值,不存參考區間。欄位命名(camelCase 對應的 snake_case 欄位)是本票新定案,供票 20
@@ -175,7 +175,7 @@ export const bloodworkRecords = catCareSchema.table("bloodwork_records", {
   plt: doublePrecision("plt"),
   mpv: doublePrecision("mpv"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => [index("bloodwork_records_cat_id_recorded_at_idx").on(table.catId, table.recordedAt)]);
 
 // 34 個數值欄位的 shape,從 table 定義推導、不手動重打一份清單(避免跟上面的欄位定義失去同步)。
 // repository.ts/service.ts 用這個型別接手動填寫與票 20 內部 draft 建立路徑共用的輸入。

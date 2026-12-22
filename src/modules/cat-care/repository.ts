@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, isNull, lte, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, lt, lte, notInArray, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { db, type DbTransaction } from "../../shared/db.js";
 import { HouseDeleteRejected } from "../../shared/house-delete-rejected.js";
@@ -693,4 +693,72 @@ export async function countCatCareActivity(catId: string, playerId: string) {
         .where(inArray(messages.conversationId, own.map((c) => c.id)))
     : [{ value: 0 }];
   return { records: records?.value ?? 0, advice: advice?.value ?? 0, messages: msgs?.value ?? 0 };
+}
+
+export async function listTimelineRecords(catId: string, from: Date, to: Date) {
+  return Promise.all([
+    db
+      .select({
+        id: bowelMovements.id,
+        occurredAt: bowelMovements.recordedAt,
+        stoolType: bowelMovements.stoolType,
+        isAbnormal: bowelMovements.isAbnormal,
+      })
+      .from(bowelMovements)
+      .where(and(eq(bowelMovements.catId, catId), gte(bowelMovements.recordedAt, from), lte(bowelMovements.recordedAt, to))),
+    db
+      .select({
+        id: vomitRecords.id,
+        occurredAt: vomitRecords.recordedAt,
+        vomitType: vomitRecords.vomitType,
+        vomitTypeOther: vomitRecords.vomitTypeOther,
+      })
+      .from(vomitRecords)
+      .where(and(eq(vomitRecords.catId, catId), gte(vomitRecords.recordedAt, from), lte(vomitRecords.recordedAt, to))),
+    db
+      .select({
+        id: fluidInjections.id,
+        occurredAt: fluidInjections.injectedAt,
+        site: fluidInjections.site,
+        siteOther: fluidInjections.siteOther,
+        volumeMl: fluidInjections.volumeMl,
+      })
+      .from(fluidInjections)
+      .where(and(eq(fluidInjections.catId, catId), gte(fluidInjections.injectedAt, from), lte(fluidInjections.injectedAt, to))),
+    db
+      .select({
+        id: weightRecords.id,
+        occurredAt: weightRecords.measuredAt,
+        weightGrams: weightRecords.weightGrams,
+        method: weightRecords.method,
+      })
+      .from(weightRecords)
+      .where(and(eq(weightRecords.catId, catId), gte(weightRecords.measuredAt, from), lte(weightRecords.measuredAt, to))),
+    db
+      .select({ id: bloodworkRecords.id, occurredAt: bloodworkRecords.recordedAt, status: bloodworkRecords.status })
+      .from(bloodworkRecords)
+      .where(and(eq(bloodworkRecords.catId, catId), gte(bloodworkRecords.recordedAt, from), lte(bloodworkRecords.recordedAt, to))),
+  ]);
+}
+
+export async function findLatestRecordTimeBefore(catId: string, before: Date): Promise<Date | null> {
+  const sources = [
+    { table: bowelMovements, catId: bowelMovements.catId, time: bowelMovements.recordedAt },
+    { table: vomitRecords, catId: vomitRecords.catId, time: vomitRecords.recordedAt },
+    { table: fluidInjections, catId: fluidInjections.catId, time: fluidInjections.injectedAt },
+    { table: weightRecords, catId: weightRecords.catId, time: weightRecords.measuredAt },
+    { table: bloodworkRecords, catId: bloodworkRecords.catId, time: bloodworkRecords.recordedAt },
+  ];
+  const latest = await Promise.all(
+    sources.map((source) =>
+      db
+        .select({ time: source.time })
+        .from(source.table)
+        .where(and(eq(source.catId, catId), lt(source.time, before)))
+        .orderBy(desc(source.time))
+        .limit(1),
+    ),
+  );
+  const times = latest.flat().map((row) => row.time.getTime());
+  return times.length > 0 ? new Date(Math.max(...times)) : null;
 }

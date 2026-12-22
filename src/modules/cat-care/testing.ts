@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../shared/db.js";
@@ -169,4 +170,18 @@ export async function runInRolledBackTransaction(statements: string[]) {
     for (const statement of statements) await tx.execute(sql.raw(statement));
     throw new Error("statement did not fail");
   });
+}
+
+export async function addBloodworkDraft(catId: string, recordedBy: string, recordedAt: Date) {
+  await db.insert(bloodworkRecords).values({ catId, recordedBy, recordedAt, status: "draft" });
+}
+
+export async function countDatabaseQueries(run: () => Promise<unknown>): Promise<number> {
+  const spy = vi.spyOn(db.$client, "query");
+  try {
+    await run();
+    return spy.mock.calls.length;
+  } finally {
+    spy.mockRestore();
+  }
 }
