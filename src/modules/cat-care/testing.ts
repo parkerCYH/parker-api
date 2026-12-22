@@ -181,3 +181,10 @@ export async function countDatabaseQueries(run: () => Promise<unknown>): Promise
     spy.mockRestore();
   }
 }
+
+export async function listCatCareIndexes(): Promise<{ indexname: string; indexdef: string }[]> {
+  const result = await db.execute(
+    sql`select indexname, indexdef from pg_indexes where schemaname = 'cat_care' order by indexname`,
+  );
+  return result.rows as { indexname: string; indexdef: string }[];
+}
