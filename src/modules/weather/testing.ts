@@ -68,3 +68,5 @@ export const openMeteoBody = {
     uv_index_clear_sky_max: [6],
   },
 };
+
+export { weatherRuntime };

@@ -159,3 +159,10 @@ export async function listBloodworkJobColumns(): Promise<string[]> {
   );
   return columns.rows.map((row) => String(row.column_name));
 }
+
+export async function runInRolledBackTransaction(statements: string[]) {
+  await db.transaction(async (tx) => {
+    for (const statement of statements) await tx.execute(sql.raw(statement));
+    throw new Error("statement did not fail");
+  });
+}
