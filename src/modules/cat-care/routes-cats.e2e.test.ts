@@ -11,6 +11,7 @@ import {
   OTHER_APP_REFERER,
   cleanupCatCareRoutesAfterEach,
   cleanupCatCareRoutesAfterAll,
+  newCatCarePlayer,
 } from "./routes.e2e.helpers.js";
 
 describe("cat-care routes", () => {
@@ -26,6 +27,7 @@ describe("cat-care routes", () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     await cleanupCatCareRoutesAfterEach();
   });
@@ -263,40 +265,48 @@ describe("cat-care routes", () => {
     expect(futureBirthdateRes.status).toBe(400);
   });
 
-  it("accepts today in Taipei as birthdate and keeps it when a future date is rejected", async () => {
+  async function createCatAs(accessToken: string) {
+    const headers = { "content-type": "application/json", authorization: `Bearer ${accessToken}` };
     const createRes = await app.request("/api/v1/cat-care/cats", {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${authorizedToken}`,
-      },
+      headers,
       body: JSON.stringify({ name: "Taipei Cat", birthdate: "2019-05-01" }),
     });
-    const cat = (await createRes.json()) as CatResponse;
-    const patchCat = (body: Record<string, string>) =>
-      app.request(`/api/v1/cat-care/cats/${cat.id}`, {
-        method: "PATCH",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${authorizedToken}`,
-        },
-        body: JSON.stringify(body),
-      });
-    const taipeiDate = (dayOffset: number) =>
-      new Date(Date.now() + (8 + 24 * dayOffset) * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const today = taipeiDate(0);
+    const { id } = (await createRes.json()) as CatResponse;
+    const path = `/api/v1/cat-care/cats/${id}`;
+    return {
+      patch: (body: Record<string, string>) =>
+        app.request(path, { method: "PATCH", headers, body: JSON.stringify(body) }),
+      read: async () => (await (await app.request(path, { headers })).json()) as CatResponse,
+    };
+  }
 
-    const todayRes = await patchCat({ birthdate: today });
+  it.each([
+    { now: "2026-12-21T16:30:00Z", today: "2026-12-22", tomorrow: "2026-12-23" },
+    { now: "2026-12-21T15:59:00Z", today: "2026-12-21", tomorrow: "2026-12-22" },
+  ])("at $now stores birthdate $today and rejects $tomorrow", async ({ now, today, tomorrow }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(now));
+    const { accessToken } = await newCatCarePlayer("taipei-date");
+    const cat = await createCatAs(accessToken);
+
+    const todayRes = await cat.patch({ birthdate: today });
     expect(todayRes.status).toBe(200);
-    expect(((await todayRes.json()) as CatResponse).birthdate).toBe(today);
+    expect((await cat.read()).birthdate).toBe(today);
 
-    const futureRes = await patchCat({ birthdate: taipeiDate(1) });
-    expect(futureRes.status).toBe(400);
+    const tomorrowRes = await cat.patch({ birthdate: tomorrow });
+    expect(tomorrowRes.status).toBe(400);
+    expect(await tomorrowRes.text()).toContain("birthdate must not be in the future");
+    expect((await cat.read()).birthdate).toBe(today);
+  });
 
-    const renameRes = await patchCat({ name: "Renamed Cat" });
+  it("keeps the birthdate when only the name changes", async () => {
+    const cat = await createCatAs(authorizedToken);
+
+    const renameRes = await cat.patch({ name: "Renamed Cat" });
     expect(renameRes.status).toBe(200);
-    const renamed = (await renameRes.json()) as CatResponse;
+    const renamed = await cat.read();
     expect(renamed.name).toBe("Renamed Cat");
-    expect(renamed.birthdate).toBe(today);
+    expect(renamed.birthdate).toBe("2019-05-01");
   });
 });

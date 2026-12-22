@@ -3,7 +3,6 @@ import type { Context } from "hono";
 import { canPlayer, readBearerToken, verifySessionToken } from "../auth/index.js";
 import { verifyEveCallback } from "../eve/index.js";
 import * as service from "./service.js";
-import { nonFutureDateSchema } from "./birthdate.js";
 import { identifyAccount, reportStreamErrors, respondEveUnreachable } from "../../shared/error-report.js";
 
 type AuthResult =
@@ -248,6 +247,18 @@ const historyQuerySchema = z.object({
   from: z.string().date().optional(),
   to: z.string().date().optional(),
 });
+
+const taipeiDateFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Taipei",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+const nonFutureDateSchema = z.string().date().refine(
+  (value) => value <= taipeiDateFormat.format(new Date()),
+  { message: "birthdate must not be in the future" },
+);
 
 // PATCH /cats/{catId}(票 07,定案見票 06 Answer #3):birthdate 改用嚴格日期格式驗證,
 // 並禁止未來日期。POST /cats 是否同步補強留給後續票處理,不在本票範圍。
