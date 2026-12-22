@@ -1,5 +1,5 @@
 import { canPlayer, getPlayerByEmail, getPlayerProfile, listPlayersWithAccess } from "../auth/index.js";
-import { assertEveDoubleRecognitionReady, isEveDoubleEnabled, requestBloodworkRecognition, requestChatReply, requestHealthAdvice } from "../eve/index.js";
+import { assertEveDoubleRecognitionReady, isEveDoubleEnabled, requestBloodworkRecognition, requestChatReply, requestHealthAdvice, type EveUnreachable } from "../eve/index.js";
 import type { ChatCatCareData } from "../eve/index.js";
 import type { DbTransaction } from "../../shared/db.js";
 import { env } from "../../shared/env.js";
@@ -423,7 +423,7 @@ export async function updateBloodworkRecord(
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type StartBloodworkRecognitionResult = { kind: "ok"; jobId: string } | { kind: "eve_unreachable"; status: number };
+export type StartBloodworkRecognitionResult = { kind: "ok"; jobId: string } | EveUnreachable;
 
 export async function startBloodworkRecognition(
   catId: string,
@@ -500,7 +500,7 @@ function toBloodworkValues(record: Awaited<ReturnType<typeof repo.findBloodworkR
 export type GetHealthAdviceResult =
   | { kind: "ok"; advice: Awaited<ReturnType<typeof repo.createHealthAdvice>> & { bloodworkRecordIds: string[] } }
   | { kind: "not_found" }
-  | { kind: "eve_unreachable"; status: number };
+  | EveUnreachable;
 
 // POST /cats/{catId}/bloodwork-records/health-advice(票 22):同步呼叫 eve 取得一或多筆
 // 已存驗血紀錄的健康建議(票 14 定案,不套用票 08 的 job id + callback),寫入 health_advice
@@ -627,7 +627,7 @@ async function gatherCatCareData(catId: string): Promise<ChatCatCareData> {
 export type SendMessageResult =
   | { kind: "ok"; stream: ReadableStream<Uint8Array> }
   | { kind: "not_found" }
-  | { kind: "eve_unreachable"; status: number };
+  | EveUnreachable;
 
 // POST /cats/{catId}/conversations/{id}/messages(票 24):同步呼叫 eve,把 eve 的串流回應
 // 原樣轉發給呼叫端(票 15 定案:三段都轉發串流,不等完整回應)。用 TransformStream 邊轉發邊

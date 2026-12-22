@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import app from "../../app.js";
 import * as catRepo from "./repository.js";
+import { failNextRequestRecord } from "../usage-log/testing.js";
 import { env } from "../../shared/env.js";
 import { createSessionToken, createVerifiedPlayer, grantAccess } from "../auth/index.js";
 import { deletePlayerRowsById } from "../auth/testing.js";
@@ -128,6 +129,17 @@ describe("錯誤紀錄", () => {
     expect(bodies.join("")).not.toContain(id);
   });
 
+  it("全域 middleware 出錯時,路徑仍是路由樣式", async () => {
+    failNextRequestRecord();
+    const catId = randomUUID();
+
+    expect((await call(`${BASE}/cats/${catId}/weight-records`, undefined, "GET")).status).toBe(500);
+
+    const event = await onlyEvent();
+    expect(event.tags.route).toBe(`${BASE}/cats/{catId}/weight-records`);
+    expect(bodies.join("")).not.toContain(catId);
+  });
+
   it("壞掉的 JSON 回 400,呼叫端的錯都不送", async () => {
     expect((await call(`${BASE}/cats`, `{${SECRET}`)).status).toBe(400);
     expect((await app.request(`${BASE}/cats`)).status).toBe(401);
@@ -178,13 +190,16 @@ describe("錯誤紀錄", () => {
       String(input).includes("open-meteo") ? Response.json(openMeteoBody) : new Response("", { status: 503 }),
     );
 
+    onTestFinished(async () => {
+      await deletePlayerRowsById([player.id]);
+    });
+
     const res = await app.request("/api/v1/weather/summary?latitude=12.34&longitude=56.78", {
       headers: { authorization: `Bearer ${accessToken}` },
     });
 
     expect(res.status).toBe(502);
     expect((await onlyEvent()).tags).toMatchObject({ feature: "weather_summary", eve_status: "503" });
-    await deletePlayerRowsById([player.id]);
   });
 
   it("串流結束後存訊息失敗會送一筆", async () => {

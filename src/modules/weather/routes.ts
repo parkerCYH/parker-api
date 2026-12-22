@@ -15,7 +15,7 @@ import {
 } from "./service.js";
 import { weatherDataSchema } from "./open-meteo-client.js";
 import { weatherRateLimit } from "./rate-limit.js";
-import { identifyAccount, reportEveFailure } from "../../shared/error-report.js";
+import { identifyAccount, respondEveUnreachable } from "../../shared/error-report.js";
 
 export const weatherRoutes = new OpenAPIHono();
 
@@ -260,8 +260,7 @@ weatherRoutes.openapi(summaryRoute, async (c) => {
     return c.json(await getWeatherSummary(latitude, longitude), 200);
   } catch (error) {
     if (error instanceof SummaryUnavailable) {
-      reportEveFailure(c, "weather_summary", error.eveStatus);
-      return c.json({ error: "eve_unreachable" }, 502);
+      return respondEveUnreachable(c, "weather_summary", error.eveStatus);
     }
     throw error;
   }

@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { canPlayer, readBearerToken, verifySessionToken } from "../auth/index.js";
 import { verifyEveCallback } from "../eve/index.js";
 import * as service from "./service.js";
-import { identifyAccount, reportEveFailure, reportStreamErrors } from "../../shared/error-report.js";
+import { identifyAccount, reportStreamErrors, respondEveUnreachable } from "../../shared/error-report.js";
 
 type AuthResult =
   | { ok: true; playerId: string }
@@ -1173,8 +1173,7 @@ catCareRoutes.openapi(recognizeBloodworkRoute, async (c) => {
   });
 
   if (result.kind === "eve_unreachable") {
-    reportEveFailure(c, "bloodwork_recognition", result.status);
-    return c.json({ error: "eve_unreachable" }, 502);
+    return respondEveUnreachable(c, "bloodwork_recognition", result.status);
   }
 
   return c.json({ jobId: result.jobId }, 202);
@@ -1227,8 +1226,7 @@ catCareRoutes.openapi(requestHealthAdviceRoute, async (c) => {
   const result = await service.getHealthAdvice(catId, auth.playerId, bloodworkRecordIds);
   if (result.kind === "not_found") return c.json({ error: "not_found" }, 404);
   if (result.kind === "eve_unreachable") {
-    reportEveFailure(c, "health_advice", result.status);
-    return c.json({ error: "eve_unreachable" }, 502);
+    return respondEveUnreachable(c, "health_advice", result.status);
   }
   return c.json(result.advice, 200);
 });
@@ -1440,8 +1438,7 @@ catCareRoutes.openapi(sendMessageRoute, async (c) => {
   const result = await service.sendMessage(catId, id, content);
   if (result.kind === "not_found") return c.json({ error: "not_found" }, 404);
   if (result.kind === "eve_unreachable") {
-    reportEveFailure(c, "cat_care_chat", result.status);
-    return c.json({ error: "eve_unreachable" }, 502);
+    return respondEveUnreachable(c, "cat_care_chat", result.status);
   }
 
   return c.body(reportStreamErrors(c, result.stream), 200, { "content-type": "text/plain; charset=utf-8" });

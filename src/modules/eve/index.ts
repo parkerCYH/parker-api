@@ -1,5 +1,6 @@
 export { pingEve, requestBloodworkRecognition, requestChatReply, requestHealthAdvice, requestWeatherSummary } from "./client.js";
 export type {
+  EveUnreachable,
   ChatCatCareData,
   ChatMessage,
   EvePingResult,
