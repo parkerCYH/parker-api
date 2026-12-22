@@ -262,4 +262,41 @@ describe("cat-care routes", () => {
     });
     expect(futureBirthdateRes.status).toBe(400);
   });
+
+  it("accepts today in Taipei as birthdate and keeps it when a future date is rejected", async () => {
+    const createRes = await app.request("/api/v1/cat-care/cats", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${authorizedToken}`,
+      },
+      body: JSON.stringify({ name: "Taipei Cat", birthdate: "2019-05-01" }),
+    });
+    const cat = (await createRes.json()) as CatResponse;
+    const patchCat = (body: Record<string, string>) =>
+      app.request(`/api/v1/cat-care/cats/${cat.id}`, {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${authorizedToken}`,
+        },
+        body: JSON.stringify(body),
+      });
+    const taipeiDate = (dayOffset: number) =>
+      new Date(Date.now() + (8 + 24 * dayOffset) * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const today = taipeiDate(0);
+
+    const todayRes = await patchCat({ birthdate: today });
+    expect(todayRes.status).toBe(200);
+    expect(((await todayRes.json()) as CatResponse).birthdate).toBe(today);
+
+    const futureRes = await patchCat({ birthdate: taipeiDate(1) });
+    expect(futureRes.status).toBe(400);
+
+    const renameRes = await patchCat({ name: "Renamed Cat" });
+    expect(renameRes.status).toBe(200);
+    const renamed = (await renameRes.json()) as CatResponse;
+    expect(renamed.name).toBe("Renamed Cat");
+    expect(renamed.birthdate).toBe(today);
+  });
 });

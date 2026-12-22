@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import { canPlayer, readBearerToken, verifySessionToken } from "../auth/index.js";
 import { verifyEveCallback } from "../eve/index.js";
 import * as service from "./service.js";
+import { nonFutureDateSchema } from "./birthdate.js";
 import { identifyAccount, reportStreamErrors, respondEveUnreachable } from "../../shared/error-report.js";
 
 type AuthResult =
@@ -250,11 +251,6 @@ const historyQuerySchema = z.object({
 
 // PATCH /cats/{catId}(票 07,定案見票 06 Answer #3):birthdate 改用嚴格日期格式驗證,
 // 並禁止未來日期。POST /cats 是否同步補強留給後續票處理,不在本票範圍。
-const nonFutureDateSchema = z.string().date().refine(
-  (value) => value <= new Date().toISOString().slice(0, 10),
-  { message: "birthdate must not be in the future" },
-);
-
 const updateCatBodySchema = z.object({
   name: z.string().min(1).optional(),
   birthdate: nonFutureDateSchema.optional(),
