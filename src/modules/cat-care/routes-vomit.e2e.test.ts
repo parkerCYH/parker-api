@@ -7,7 +7,7 @@ import {
   newCatCarePlayer,
   cleanupCatCareRoutesAfterAll,
 } from "./routes.e2e.helpers.js";
-import { addCatMember } from "./testing.js";
+import { addCatMember, addOneCatRecord } from "./testing.js";
 
 interface VomitResponse {
   id: string;
@@ -158,5 +158,41 @@ describe("cat-care vomit records", () => {
     expect((await call(owner.accessToken, "DELETE", `${base}/${randomUUID()}`)).status).toBe(404);
     expect((await call(owner.accessToken, "DELETE", `${base}/${record.id}`)).status).toBe(204);
     expect(await list(base)).toEqual([]);
+  });
+
+  it("updates only the fields sent by PATCH", async () => {
+    const base = await newCat();
+    const record = await create(base, { vomitType: "food", notes: "first", recordedAt: "2026-06-10T01:00:00.000Z" });
+    const patch = async (body: Record<string, unknown>) => {
+      const res = await call(owner.accessToken, "PATCH", `${base}/${record.id}`, body);
+      expect(res.status).toBe(200);
+      return (await res.json()) as VomitResponse;
+    };
+
+    expect(await patch({ notes: "second" })).toMatchObject({ vomitType: "food", notes: "second", recordedAt: record.recordedAt });
+    expect(await patch({ vomitType: "other", vomitTypeOther: "grass" })).toMatchObject({ vomitType: "other", vomitTypeOther: "grass", notes: "second" });
+    expect(await patch({ vomitTypeOther: "string" })).toMatchObject({ vomitType: "other", vomitTypeOther: "string" });
+    const moved = await patch({ recordedAt: "2026-06-11T02:00:00.000Z" });
+    expect(new Date(moved.recordedAt).toISOString()).toBe("2026-06-11T02:00:00.000Z");
+    expect(await list(base)).toEqual([moved]);
+  });
+
+  it("returns 404 on all four routes for a cat that does not exist", async () => {
+    const base = `/cats/${randomUUID()}/vomit-records`;
+    const statuses = await Promise.all([
+      call(owner.accessToken, "POST", base, { vomitType: "food" }),
+      call(owner.accessToken, "GET", base),
+      call(owner.accessToken, "PATCH", `${base}/${randomUUID()}`, { notes: "x" }),
+      call(owner.accessToken, "DELETE", `${base}/${randomUUID()}`),
+    ]);
+    expect(statuses.map((res) => res.status)).toEqual([404, 404, 404, 404]);
+  });
+
+  it("enforces foreign keys on cat_id and recorded_by in the database", async () => {
+    const catId = (await newCat()).split("/")[2]!;
+    const playerId = (await verifySessionToken(owner.accessToken))!.playerId;
+
+    await expect(addOneCatRecord("vomit", randomUUID(), playerId)).rejects.toMatchObject({ constraint: "vomit_records_cat_id_cats_id_fk" });
+    await expect(addOneCatRecord("vomit", catId, randomUUID())).rejects.toMatchObject({ constraint: "vomit_records_recorded_by_players_id_fk" });
   });
 });

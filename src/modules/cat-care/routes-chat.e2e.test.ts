@@ -187,6 +187,31 @@ describe("cat-care routes", () => {
       expect(calls[0].messages).toEqual([{ role: "user", content: "How is my cat doing?" }]);
     });
 
+    it("sends eve every vomit record of this cat and none from another cat", async () => {
+      const cat = await createCat("Chat Vomit Cat");
+      const other = await createCat("Chat Other Vomit Cat");
+      const addVomit = (catId: string, body: Record<string, unknown>) =>
+        app.request(`/api/v1/cat-care/cats/${catId}/vomit-records`, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${authorizedToken}` },
+          body: JSON.stringify(body),
+        });
+      await addVomit(cat.id, { vomitType: "food", recordedAt: "2020-01-01T00:00:00.000Z" });
+      await addVomit(cat.id, { vomitType: "other", vomitTypeOther: "grass" });
+      await addVomit(other.id, { vomitType: "bloody" });
+      const conversation = (await (await createConversation(cat.id, authorizedToken)).json()) as ConversationResponse;
+      const calls = stubEveChatFetch("accept");
+
+      await (await sendMessage(cat.id, conversation.id, "Any vomiting?", authorizedToken)).text();
+
+      const sent = calls[0]!.catCareData as unknown as { vomitRecords: Array<Record<string, unknown>> };
+      expect(sent.vomitRecords.map((record) => record.vomitType)).toEqual(["other", "food"]);
+      expect(sent.vomitRecords[0]).toMatchObject({ vomitTypeOther: "grass" });
+      for (const record of sent.vomitRecords) {
+        for (const key of ["id", "catId", "recordedBy"]) expect(record).not.toHaveProperty(key);
+      }
+    });
+
     it("persists the user + assistant messages and resends full history on the next turn", async () => {
       const cat = await createCat("Chat History Cat");
       const conversation = (await (await createConversation(cat.id, authorizedToken)).json()) as ConversationResponse;
