@@ -11,6 +11,7 @@ vi.mock("../../shared/env.js", async (importOriginal) => {
 });
 
 const mutableEnv = env as { -readonly [K in keyof typeof env]: (typeof env)[K] };
+const originalOpenMeteoUrl = env.OPEN_METEO_URL;
 
 const ip = () => ({ "x-forwarded-for": `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` });
 
@@ -41,6 +42,7 @@ describe("weather routes", () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
+    mutableEnv.OPEN_METEO_URL = originalOpenMeteoUrl;
     await deletePlacesNamedLike(`${tag}%`);
     for (const id of createdPlaceIds.splice(0)) await deletePlaceById(id);
   });
