@@ -15,6 +15,7 @@ import {
 } from "./service.js";
 import { weatherDataSchema } from "./open-meteo-client.js";
 import { weatherRateLimit } from "./rate-limit.js";
+import { identifyAccount, reportEveFailure } from "../../shared/error-report.js";
 
 export const weatherRoutes = new OpenAPIHono();
 
@@ -139,6 +140,7 @@ async function authenticatePlayer(c: Context): Promise<AuthResult> {
   const token = readBearerToken(c.req.header("authorization"));
   const session = token ? await verifySessionToken(token) : undefined;
   if (!session) return { ok: false, status: 401, error: "unauthorized" };
+  identifyAccount(c, session.playerId);
   if (!(await canPlayer(session.playerId, "weather.access"))) return { ok: false, status: 403, error: "forbidden" };
   return { ok: true, playerId: session.playerId };
 }
@@ -257,7 +259,10 @@ weatherRoutes.openapi(summaryRoute, async (c) => {
   try {
     return c.json(await getWeatherSummary(latitude, longitude), 200);
   } catch (error) {
-    if (error instanceof SummaryUnavailable) return c.json({ error: "eve_unreachable" }, 502);
+    if (error instanceof SummaryUnavailable) {
+      reportEveFailure(c, "weather_summary", error.eveStatus);
+      return c.json({ error: "eve_unreachable" }, 502);
+    }
     throw error;
   }
 });

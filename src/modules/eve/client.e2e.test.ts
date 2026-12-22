@@ -89,13 +89,13 @@ describe("eve 連線層例外(fetch 本身 throw,不是回傳非 2xx)", () => {
       },
       messages: [{ role: "user", content: "hi" }],
     });
-    expect(result).toEqual({ kind: "eve_unreachable" });
+    expect(result).toEqual({ kind: "eve_unreachable", status: 0 });
   });
 
   it("requestHealthAdvice 優雅回傳 eve_unreachable,不會讓例外往外拋", async () => {
     stubFetchToThrow();
     const result = await requestHealthAdvice([]);
-    expect(result).toEqual({ kind: "eve_unreachable" });
+    expect(result).toEqual({ kind: "eve_unreachable", status: 0 });
   });
 
   it("requestWeatherSummary 優雅回傳 eve_unreachable,不會讓例外往外拋", async () => {
@@ -105,6 +105,6 @@ describe("eve 連線層例外(fetch 本身 throw,不是回傳非 2xx)", () => {
       daily: { temperature_2m_max: [25], temperature_2m_min: [18], uv_index_max: [5], weathercode: [3] },
       hourly: { relativehumidity_2m: [70], precipitation: [0], precipitation_probability: [10] },
     });
-    expect(result).toEqual({ kind: "eve_unreachable" });
+    expect(result).toEqual({ kind: "eve_unreachable", status: 0 });
   });
 });

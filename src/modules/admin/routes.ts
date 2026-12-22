@@ -45,6 +45,7 @@ import {
   rejectUser,
   removeFromWhitelist,
 } from "./service.js";
+import { identifyAccount } from "../../shared/error-report.js";
 
 const errorResponseSchema = z.object({
   error: z.string(),
@@ -66,6 +67,7 @@ async function authenticateAdminCaller(c: Context): Promise<AuthResult> {
   if (!session) {
     return { ok: false, status: 401, error: "unauthorized" };
   }
+  identifyAccount(c, session.playerId);
   return { ok: true, userId: session.playerId };
 }
 

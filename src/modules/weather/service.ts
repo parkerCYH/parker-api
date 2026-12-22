@@ -25,7 +25,11 @@ export const FAVORITE_LIMIT = 10;
 
 export class PlaceRejected extends Error {}
 
-export class SummaryUnavailable extends Error {}
+export class SummaryUnavailable extends Error {
+  constructor(readonly eveStatus: number) {
+    super("weather summary unavailable");
+  }
+}
 
 export interface PlaceInput {
   osmType?: string;
@@ -173,7 +177,7 @@ export async function getWeatherSummary(latitude: number, longitude: number): Pr
   if (typeof cached === "string" && cached !== "") return { summary: cached, cached: true };
 
   const result = await requestWeatherSummary(await getForecast(lat, lon));
-  if (result.kind !== "ok") throw new SummaryUnavailable();
+  if (result.kind !== "ok") throw new SummaryUnavailable(result.status);
   await weatherRuntime.store.set(key, result.summary, SUMMARY_TTL_SECONDS);
   return { summary: result.summary, cached: false };
 }

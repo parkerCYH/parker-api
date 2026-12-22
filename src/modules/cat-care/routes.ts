@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import { canPlayer, readBearerToken, verifySessionToken } from "../auth/index.js";
 import { verifyEveCallback } from "../eve/index.js";
 import * as service from "./service.js";
+import { identifyAccount, reportEveFailure, reportStreamErrors } from "../../shared/error-report.js";
 
 type AuthResult =
   | { ok: true; playerId: string }
@@ -275,6 +276,7 @@ async function authenticatePlayer(c: Context): Promise<AuthResult> {
     return { ok: false, status: 401, error: "unauthorized" };
   }
   const playerId = session.playerId;
+  identifyAccount(c, playerId);
 
   if (!(await canPlayer(playerId, "catCare.access"))) {
     return { ok: false, status: 403, error: "forbidden" };
@@ -1171,6 +1173,7 @@ catCareRoutes.openapi(recognizeBloodworkRoute, async (c) => {
   });
 
   if (result.kind === "eve_unreachable") {
+    reportEveFailure(c, "bloodwork_recognition", result.status);
     return c.json({ error: "eve_unreachable" }, 502);
   }
 
@@ -1223,7 +1226,10 @@ catCareRoutes.openapi(requestHealthAdviceRoute, async (c) => {
   const { bloodworkRecordIds } = c.req.valid("json");
   const result = await service.getHealthAdvice(catId, auth.playerId, bloodworkRecordIds);
   if (result.kind === "not_found") return c.json({ error: "not_found" }, 404);
-  if (result.kind === "eve_unreachable") return c.json({ error: "eve_unreachable" }, 502);
+  if (result.kind === "eve_unreachable") {
+    reportEveFailure(c, "health_advice", result.status);
+    return c.json({ error: "eve_unreachable" }, 502);
+  }
   return c.json(result.advice, 200);
 });
 
@@ -1433,9 +1439,12 @@ catCareRoutes.openapi(sendMessageRoute, async (c) => {
   const { content } = c.req.valid("json");
   const result = await service.sendMessage(catId, id, content);
   if (result.kind === "not_found") return c.json({ error: "not_found" }, 404);
-  if (result.kind === "eve_unreachable") return c.json({ error: "eve_unreachable" }, 502);
+  if (result.kind === "eve_unreachable") {
+    reportEveFailure(c, "cat_care_chat", result.status);
+    return c.json({ error: "eve_unreachable" }, 502);
+  }
 
-  return c.body(result.stream, 200, { "content-type": "text/plain; charset=utf-8" });
+  return c.body(reportStreamErrors(c, result.stream), 200, { "content-type": "text/plain; charset=utf-8" });
 });
 
 const bloodworkRecognitionCallbackRoute = createRoute({

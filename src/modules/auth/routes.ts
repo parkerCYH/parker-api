@@ -14,6 +14,7 @@ import {
 import { auth, revokeCurrentSession, verifySessionToken } from "./better-auth.js";
 import { getPlayerProfile } from "./service.js";
 import { grantAndCheckAppAccess } from "./house-player.js";
+import { identifyAccount } from "../../shared/error-report.js";
 
 const errorResponseSchema = z.object({
   error: z.string(),
@@ -136,6 +137,7 @@ const meRoute = createRoute({
 authRoutes.openapi(meRoute, async (c) => {
   const token = readBearerToken(c.req.header("authorization"));
   const session = token ? await verifySessionToken(token) : undefined;
+  if (session) identifyAccount(c, session.playerId);
   const player = session ? await getPlayerProfile(session.playerId) : undefined;
   if (!player) return c.json({ error: "unauthorized" }, 401);
   return c.json(player, 200);

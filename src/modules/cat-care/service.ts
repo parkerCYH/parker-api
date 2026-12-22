@@ -423,7 +423,7 @@ export async function updateBloodworkRecord(
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type StartBloodworkRecognitionResult = { kind: "ok"; jobId: string } | { kind: "eve_unreachable" };
+export type StartBloodworkRecognitionResult = { kind: "ok"; jobId: string } | { kind: "eve_unreachable"; status: number };
 
 export async function startBloodworkRecognition(
   catId: string,
@@ -440,7 +440,7 @@ export async function startBloodworkRecognition(
   const result = await requestBloodworkRecognition({ photo, jobId, callbackUrl });
   if (!result.ok) {
     await repo.deleteProcessingBloodworkJob(jobId);
-    return { kind: "eve_unreachable" };
+    return { kind: "eve_unreachable", status: result.status };
   }
 
   return { kind: "ok", jobId };
@@ -500,7 +500,7 @@ function toBloodworkValues(record: Awaited<ReturnType<typeof repo.findBloodworkR
 export type GetHealthAdviceResult =
   | { kind: "ok"; advice: Awaited<ReturnType<typeof repo.createHealthAdvice>> & { bloodworkRecordIds: string[] } }
   | { kind: "not_found" }
-  | { kind: "eve_unreachable" };
+  | { kind: "eve_unreachable"; status: number };
 
 // POST /cats/{catId}/bloodwork-records/health-advice(票 22):同步呼叫 eve 取得一或多筆
 // 已存驗血紀錄的健康建議(票 14 定案,不套用票 08 的 job id + callback),寫入 health_advice
@@ -515,7 +515,7 @@ export async function getHealthAdvice(
   if (records.length !== bloodworkRecordIds.length) return { kind: "not_found" };
 
   const result = await requestHealthAdvice(records.map(toBloodworkValues));
-  if (result.kind === "eve_unreachable") return { kind: "eve_unreachable" };
+  if (result.kind === "eve_unreachable") return result;
 
   const row = await repo.createHealthAdvice({
     requestedBy: playerId,
@@ -627,7 +627,7 @@ async function gatherCatCareData(catId: string): Promise<ChatCatCareData> {
 export type SendMessageResult =
   | { kind: "ok"; stream: ReadableStream<Uint8Array> }
   | { kind: "not_found" }
-  | { kind: "eve_unreachable" };
+  | { kind: "eve_unreachable"; status: number };
 
 // POST /cats/{catId}/conversations/{id}/messages(票 24):同步呼叫 eve,把 eve 的串流回應
 // 原樣轉發給呼叫端(票 15 定案:三段都轉發串流,不等完整回應)。用 TransformStream 邊轉發邊
@@ -653,7 +653,7 @@ export async function sendMessage(
     catCareData,
     messages: history.map((message) => ({ role: message.role, content: message.content })),
   });
-  if (result.kind === "eve_unreachable") return { kind: "eve_unreachable" };
+  if (result.kind === "eve_unreachable") return result;
 
   const decoder = new TextDecoder();
   let assistantContent = "";

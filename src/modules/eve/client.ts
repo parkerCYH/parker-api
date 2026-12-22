@@ -79,7 +79,7 @@ export type ChatCatCareData = {
 
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 
-export type RequestChatReplyResult = { kind: "ok"; response: Response } | { kind: "eve_unreachable" };
+export type RequestChatReplyResult = { kind: "ok"; response: Response } | { kind: "eve_unreachable"; status: number };
 
 // 票 24:對話聊天情境,HTTP POST + 串流回應(票 15 定案)。使用者全部 cat-care 資料由
 // parker-api 蒐集後隨請求一併送給 eve,而不是讓 eve 反過來呼叫 parker-api 的讀取 API——
@@ -100,14 +100,14 @@ export async function requestChatReply(payload: {
     headers: { "content-type": "application/json", "x-parker-to-eve-key": env.PARKER_TO_EVE_KEY },
     body: JSON.stringify(payload),
   });
-  if (!res || !res.ok || !res.body) return { kind: "eve_unreachable" };
+  if (!res || !res.ok || !res.body) return { kind: "eve_unreachable", status: res?.status ?? 0 };
 
   return { kind: "ok", response: res };
 }
 
 export type RequestHealthAdviceResult =
   | { kind: "ok"; advice: HealthAdviceContent }
-  | { kind: "eve_unreachable" };
+  | { kind: "eve_unreachable"; status: number };
 
 // 票 22:健康建議情境,通訊模式是同步等待(票 14 定案,不套用票 08 的 job id + callback),
 // 所以跟 requestBloodworkRecognition 不同,這裡要直接解析 eve 的回應內容當作結果回傳,
@@ -120,7 +120,7 @@ export async function requestHealthAdvice(records: BloodworkValues[]): Promise<R
     headers: { "content-type": "application/json", "x-parker-to-eve-key": env.PARKER_TO_EVE_KEY },
     body: JSON.stringify({ records }),
   });
-  if (!res || !res.ok) return { kind: "eve_unreachable" };
+  if (!res || !res.ok) return { kind: "eve_unreachable", status: res?.status ?? 0 };
 
   const advice = (await res.json()) as HealthAdviceContent;
   return { kind: "ok", advice };
@@ -137,7 +137,7 @@ export type WeatherSummaryInput = {
   hourly: { relativehumidity_2m: number[]; precipitation: number[]; precipitation_probability: number[] };
 };
 
-export type RequestWeatherSummaryResult = { kind: "ok"; summary: string } | { kind: "eve_unreachable" };
+export type RequestWeatherSummaryResult = { kind: "ok"; summary: string } | { kind: "eve_unreachable"; status: number };
 
 export async function requestWeatherSummary(input: WeatherSummaryInput): Promise<RequestWeatherSummaryResult> {
   if (isEveDoubleEnabled()) return { kind: "ok", summary: DOUBLE_WEATHER_SUMMARY };
@@ -166,9 +166,9 @@ export async function requestWeatherSummary(input: WeatherSummaryInput): Promise
       },
     }),
   });
-  if (!res || !res.ok) return { kind: "eve_unreachable" };
+  if (!res || !res.ok) return { kind: "eve_unreachable", status: res?.status ?? 0 };
 
   const body = (await res.json().catch(() => null)) as { summary?: unknown } | null;
-  if (typeof body?.summary !== "string" || body.summary === "") return { kind: "eve_unreachable" };
+  if (typeof body?.summary !== "string" || body.summary === "") return { kind: "eve_unreachable", status: res.status };
   return { kind: "ok", summary: body.summary };
 }

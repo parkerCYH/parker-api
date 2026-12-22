@@ -45,6 +45,7 @@ export default defineConfig({
       PARKER_API_BASE_URL: process.env.PARKER_API_BASE_URL ?? "http://test.parker-api.local",
       HOUSE_PLAYER_ENABLED: "true",
       VERCEL_ENV: "",
+      SENTRY_DSN: "",
       VERCEL_GIT_COMMIT_SHA: process.env.VERCEL_GIT_COMMIT_SHA ?? "test-commit-sha",
     },
   },
