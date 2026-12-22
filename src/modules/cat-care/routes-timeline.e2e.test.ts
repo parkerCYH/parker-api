@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import app from "../../app.js";
 import { revokeAccess, verifySessionToken } from "../auth/index.js";
 import { CatResponse, newCatCarePlayer, cleanupCatCareRoutesAfterAll } from "./routes.e2e.helpers.js";
-import { addBloodworkDraft, countDatabaseQueries } from "./testing.js";
+import { countDatabaseQueries, createDraftBloodworkRecord } from "./testing.js";
 
 interface TimelineResponse {
   items: Array<Record<string, unknown> & { id: string; type: string; occurredAt: string }>;
@@ -92,7 +92,7 @@ describe("cat-care timeline", () => {
     const catId = cat.split("/")[2]!;
     const confirmed = await create(cat, "bloodwork-records", { recordedAt: "2026-03-01T01:00:00.000Z", glu: 90 });
     const session = await verifySessionToken(owner.accessToken);
-    await addBloodworkDraft(catId, session!.playerId, new Date("2026-03-02T01:00:00.000Z"));
+    await createDraftBloodworkRecord(catId, session!.playerId, { recordedAt: "2026-03-02T01:00:00.000Z" });
 
     const body = await timeline(cat, "2026-03-01", "2026-03-31");
 

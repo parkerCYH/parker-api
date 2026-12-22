@@ -6,10 +6,18 @@ import { env } from "../../shared/env.js";
 import * as repo from "./repository.js";
 import type { BloodworkValues, FluidSite, FluidType, Method, StoolType, VomitType } from "./schema.js";
 
+function taipeiDayStart(date: string) {
+  return new Date(`${date}T00:00:00.000+08:00`);
+}
+
+function taipeiDayEnd(date: string) {
+  return new Date(`${date}T23:59:59.999+08:00`);
+}
+
 function taipeiDateRange(range?: { from?: string; to?: string }) {
   return {
-    from: range?.from ? new Date(`${range.from}T00:00:00.000+08:00`) : undefined,
-    to: range?.to ? new Date(`${range.to}T23:59:59.999+08:00`) : undefined,
+    from: range?.from ? taipeiDayStart(range.from) : undefined,
+    to: range?.to ? taipeiDayEnd(range.to) : undefined,
   };
 }
 
@@ -745,8 +753,8 @@ export async function deleteCatCareDataForPlayers(tx: DbTransaction, playerIds: 
 }
 
 export async function getTimeline(catId: string, range: { from: string; to: string }) {
-  const from = new Date(`${range.from}T00:00:00.000+08:00`);
-  const to = new Date(`${range.to}T23:59:59.999+08:00`);
+  const from = taipeiDayStart(range.from);
+  const to = taipeiDayEnd(range.to);
   const [[bowel, vomit, fluid, weight, bloodwork], previousTime] = await Promise.all([
     repo.listTimelineRecords(catId, from, to),
     repo.findLatestRecordTimeBefore(catId, from),

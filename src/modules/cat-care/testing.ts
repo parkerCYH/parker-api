@@ -16,7 +16,7 @@ import {
   weightRecords, bloodworkJobs } from "./schema.js";
 
 export { createBloodworkJob, findBloodworkJob } from "./repository.js";
-export { handleBloodworkRecognitionCallback } from "./service.js";
+export { createDraftBloodworkRecord, handleBloodworkRecognitionCallback } from "./service.js";
 
 const EMPTY_ADVICE = { summary: "ok", findings: [], recommendedActions: [] } as never;
 
@@ -170,10 +170,6 @@ export async function runInRolledBackTransaction(statements: string[]) {
     for (const statement of statements) await tx.execute(sql.raw(statement));
     throw new Error("statement did not fail");
   });
-}
-
-export async function addBloodworkDraft(catId: string, recordedBy: string, recordedAt: Date) {
-  await db.insert(bloodworkRecords).values({ catId, recordedBy, recordedAt, status: "draft" });
 }
 
 export async function countDatabaseQueries(run: () => Promise<unknown>): Promise<number> {

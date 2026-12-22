@@ -695,67 +695,71 @@ export async function countCatCareActivity(catId: string, playerId: string) {
   return { records: records?.value ?? 0, advice: advice?.value ?? 0, messages: msgs?.value ?? 0 };
 }
 
+const timelineSources = {
+  bowel: { table: bowelMovements, time: bowelMovements.recordedAt },
+  vomit: { table: vomitRecords, time: vomitRecords.recordedAt },
+  fluid: { table: fluidInjections, time: fluidInjections.injectedAt },
+  weight: { table: weightRecords, time: weightRecords.measuredAt },
+  bloodwork: { table: bloodworkRecords, time: bloodworkRecords.recordedAt },
+};
+
 export async function listTimelineRecords(catId: string, from: Date, to: Date) {
+  const { bowel, vomit, fluid, weight, bloodwork } = timelineSources;
+  const inRange = (source: { table: { catId: AnyPgColumn }; time: AnyPgColumn }) =>
+    and(eq(source.table.catId, catId), gte(source.time, from), lte(source.time, to));
   return Promise.all([
     db
       .select({
         id: bowelMovements.id,
-        occurredAt: bowelMovements.recordedAt,
+        occurredAt: bowel.time,
         stoolType: bowelMovements.stoolType,
         isAbnormal: bowelMovements.isAbnormal,
       })
-      .from(bowelMovements)
-      .where(and(eq(bowelMovements.catId, catId), gte(bowelMovements.recordedAt, from), lte(bowelMovements.recordedAt, to))),
+      .from(bowel.table)
+      .where(inRange(bowel)),
     db
       .select({
         id: vomitRecords.id,
-        occurredAt: vomitRecords.recordedAt,
+        occurredAt: vomit.time,
         vomitType: vomitRecords.vomitType,
         vomitTypeOther: vomitRecords.vomitTypeOther,
       })
-      .from(vomitRecords)
-      .where(and(eq(vomitRecords.catId, catId), gte(vomitRecords.recordedAt, from), lte(vomitRecords.recordedAt, to))),
+      .from(vomit.table)
+      .where(inRange(vomit)),
     db
       .select({
         id: fluidInjections.id,
-        occurredAt: fluidInjections.injectedAt,
+        occurredAt: fluid.time,
         site: fluidInjections.site,
         siteOther: fluidInjections.siteOther,
         volumeMl: fluidInjections.volumeMl,
       })
-      .from(fluidInjections)
-      .where(and(eq(fluidInjections.catId, catId), gte(fluidInjections.injectedAt, from), lte(fluidInjections.injectedAt, to))),
+      .from(fluid.table)
+      .where(inRange(fluid)),
     db
       .select({
         id: weightRecords.id,
-        occurredAt: weightRecords.measuredAt,
+        occurredAt: weight.time,
         weightGrams: weightRecords.weightGrams,
         method: weightRecords.method,
       })
-      .from(weightRecords)
-      .where(and(eq(weightRecords.catId, catId), gte(weightRecords.measuredAt, from), lte(weightRecords.measuredAt, to))),
+      .from(weight.table)
+      .where(inRange(weight)),
     db
-      .select({ id: bloodworkRecords.id, occurredAt: bloodworkRecords.recordedAt, status: bloodworkRecords.status })
-      .from(bloodworkRecords)
-      .where(and(eq(bloodworkRecords.catId, catId), gte(bloodworkRecords.recordedAt, from), lte(bloodworkRecords.recordedAt, to))),
+      .select({ id: bloodworkRecords.id, occurredAt: bloodwork.time, status: bloodworkRecords.status })
+      .from(bloodwork.table)
+      .where(inRange(bloodwork)),
   ]);
 }
 
 export async function findLatestRecordTimeBefore(catId: string, before: Date): Promise<Date | null> {
-  const sources = [
-    { table: bowelMovements, catId: bowelMovements.catId, time: bowelMovements.recordedAt },
-    { table: vomitRecords, catId: vomitRecords.catId, time: vomitRecords.recordedAt },
-    { table: fluidInjections, catId: fluidInjections.catId, time: fluidInjections.injectedAt },
-    { table: weightRecords, catId: weightRecords.catId, time: weightRecords.measuredAt },
-    { table: bloodworkRecords, catId: bloodworkRecords.catId, time: bloodworkRecords.recordedAt },
-  ];
   const latest = await Promise.all(
-    sources.map((source) =>
+    Object.values(timelineSources).map(({ table, time }) =>
       db
-        .select({ time: source.time })
-        .from(source.table)
-        .where(and(eq(source.catId, catId), lt(source.time, before)))
-        .orderBy(desc(source.time))
+        .select({ time })
+        .from(table)
+        .where(and(eq(table.catId, catId), lt(time, before)))
+        .orderBy(desc(time))
         .limit(1),
     ),
   );
