@@ -309,4 +309,25 @@ describe("cat-care routes", () => {
     expect(renamed.name).toBe("Renamed Cat");
     expect(renamed.birthdate).toBe("2019-05-01");
   });
+
+  it("keeps the birthdate when only the notes change", async () => {
+    const cat = await createCatAs(authorizedToken);
+
+    const notesRes = await cat.patch({ notes: "kidney diet" });
+    expect(notesRes.status).toBe(200);
+    const updated = await cat.read();
+    expect(updated.notes).toBe("kidney diet");
+    expect(updated.birthdate).toBe("2019-05-01");
+  });
+
+  it.each(["2019/05/02", "2019-5-2", "2019-05-02T00:00:00Z", "2019-02-30", ""])(
+    "rejects birthdate %j that is not a YYYY-MM-DD date",
+    async (birthdate) => {
+      const cat = await createCatAs(authorizedToken);
+
+      const res = await cat.patch({ birthdate });
+      expect(res.status).toBe(400);
+      expect((await cat.read()).birthdate).toBe("2019-05-01");
+    },
+  );
 });
