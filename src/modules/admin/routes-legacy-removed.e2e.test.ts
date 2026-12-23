@@ -33,6 +33,17 @@ const REMOVED_ROUTES = [
   ["POST", "/house-player/login-code"],
 ] as const;
 
+const REMOVED_CAT_CARE_PATHS = [
+  "/cat-care/cats",
+  "/cat-care/cats/{catId}",
+  "/cat-care/cats/{catId}/bowel-movements",
+  "/cat-care/cats/{catId}/weight-records",
+  "/cat-care/cats/{catId}/fluid-injections",
+  "/cat-care/cats/{catId}/vomit-records",
+  "/cat-care/players",
+  "/cat-care/players/{playerId}",
+];
+
 describe("後台舊登入與核准流程已移除", () => {
   beforeAll(() => {
     mutableEnv.SUPER_ADMIN_EMAILS = OWNER_PROFILE.email;
@@ -54,6 +65,21 @@ describe("後台舊登入與核准流程已移除", () => {
       headers: { authorization: `Bearer ${owner.accessToken}` },
     });
     expect(res.status).toBe(404);
+  });
+
+  it.each(REMOVED_CAT_CARE_PATHS)("GET /api/v1/admin%s 回 404,有 Owner token 也一樣", async (path) => {
+    const owner = await loginAs(OWNER_PROFILE);
+    const res = await app.request(`/api/v1/admin${path.replace(/\{\w+\}/, randomUUID())}`, {
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+    });
+    expect(res.status).toBe(404);
+  });
+
+  it("/openapi.json 沒有後台的 cat-care 路徑", async () => {
+    const doc = (await (await app.request("/openapi.json")).json()) as { paths: Record<string, unknown> };
+    const paths = Object.keys(doc.paths);
+    expect(paths).toContain("/api/v1/admin/users");
+    expect(paths.filter((p) => p.startsWith("/api/v1/admin/cat-care"))).toEqual([]);
   });
 
   it.each(["approve", "reject"])("對真的待審核 User 打 %s 回 404,資料沒變", async (action) => {

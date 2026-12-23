@@ -71,23 +71,6 @@ export async function listCatsForPlayer(playerId: string) {
     .where(and(eq(catPlayers.playerId, playerId), isNull(cats.archivedAt)));
 }
 
-// admin gateway 用(ticket #23):不過濾已封存,回應多帶 archivedAt、chipPlayerId(ticket #25)。
-export async function listAllCatsForPlayer(playerId: string) {
-  return db
-    .select({
-      id: cats.id,
-      name: cats.name,
-      birthdate: cats.birthdate,
-      notes: cats.notes,
-      archivedAt: cats.archivedAt,
-      chipPlayerId: cats.chipPlayerId,
-      createdAt: cats.createdAt,
-    })
-    .from(cats)
-    .innerJoin(catPlayers, eq(catPlayers.catId, cats.id))
-    .where(eq(catPlayers.playerId, playerId));
-}
-
 // Player app 的單一貓咪詳情用:已封存視同不存在(ticket #23),回應帶 chipPlayerId(ticket #25)。
 export async function findActiveCatById(catId: string) {
   const [cat] = await db
@@ -451,28 +434,6 @@ export async function listHealthAdviceForBloodworkRecord(bloodworkRecordId: stri
     ...row.healthAdvice,
     bloodworkRecordIds: recordIdsByAdviceId.get(row.healthAdvice.id) ?? [],
   }));
-}
-
-// 給 admin module 用(ticket #20):cat_players 裡出現過的所有 Player id(不重複)。
-export async function listDistinctCatPlayerIds(): Promise<string[]> {
-  const rows = await db.selectDistinct({ playerId: catPlayers.playerId }).from(catPlayers);
-  return rows.map((row) => row.playerId);
-}
-
-// 給 admin module 用(ADR-0005):跨 Player 的全部貓咪清單,不做 membership 過濾。
-// 已封存的貓咪也包含在內,多帶 archivedAt(ticket #23)、chipPlayerId(ticket #25)。
-export async function listAllCats() {
-  return db
-    .select({
-      id: cats.id,
-      name: cats.name,
-      birthdate: cats.birthdate,
-      notes: cats.notes,
-      archivedAt: cats.archivedAt,
-      chipPlayerId: cats.chipPlayerId,
-      createdAt: cats.createdAt,
-    })
-    .from(cats);
 }
 
 // 票 24:新建一條對話串,一隻貓可有多條(票 15 定案)。

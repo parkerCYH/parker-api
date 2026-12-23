@@ -169,6 +169,13 @@
       "when": 1797998488902,
       "tag": "0023_watery_goliath",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798018990675,
+      "tag": "0024_remove_admin_cat_care_view_all",
+      "breakpoints": true
     }
   ]
 }

@@ -5,9 +5,11 @@ import {
   createRole,
   deleteRole,
   listRoles,
+  listRulesForRole,
   removeRuleFromRole,
   roleHasRule,
 } from "./index.js";
+import { runMigrationFile } from "./testing.js";
 
 const createdRoleIds: string[] = [];
 
@@ -79,6 +81,16 @@ describe("rbac", () => {
 
     const viewer = roles.find((r) => r.name === "Viewer");
     expect(viewer).toBeDefined();
-    expect(await roleHasRule(viewer!.id, "admin.catCare.viewAll")).toBe(true);
+    expect(await listRulesForRole(viewer!.id)).toEqual(["admin.users.view"]);
+  });
+
+  it("移除 admin.catCare.viewAll 的 migration 清掉任何 Role 上的這條,其他 Rule 不動", async () => {
+    const role = await createTrackedRole(`Test-${randomUUID()}`);
+    await addRuleToRole(role.id, "admin.catCare.viewAll");
+    await addRuleToRole(role.id, "admin.users.view");
+
+    await runMigrationFile("0024_remove_admin_cat_care_view_all.sql");
+
+    expect(await listRulesForRole(role.id)).toEqual(["admin.users.view"]);
   });
 });

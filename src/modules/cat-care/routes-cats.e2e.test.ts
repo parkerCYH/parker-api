@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
-import { listAllCats } from "./index.js";
+import { findCatById } from "./repository.js";
 import {
   CAT_CARE_REFERER,
   AUTHORIZED_PROFILE,
@@ -100,21 +100,6 @@ describe("cat-care routes", () => {
     expect(res.status).toBe(404);
   });
 
-  it("exposes listAllCats() for the admin module to call in-process (ADR-0005)", async () => {
-    const createRes = await app.request("/api/v1/cat-care/cats", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${authorizedToken}`,
-      },
-      body: JSON.stringify({ name: "Gateway Visible Cat" }),
-    });
-    const cat = (await createRes.json()) as CatResponse;
-
-    const allCats = await listAllCats();
-    expect(allCats.some((c) => c.id === cat.id)).toBe(true);
-  });
-
   it("archives a cat instead of hard-deleting it (ticket #23)", async () => {
     const createRes = await app.request("/api/v1/cat-care/cats", {
       method: "POST",
@@ -145,9 +130,8 @@ describe("cat-care routes", () => {
     });
     expect(getRes.status).toBe(404);
 
-    const allCats = await listAllCats();
-    const gatewayCat = allCats.find((c) => c.id === cat.id);
-    expect(gatewayCat?.archivedAt).toBeTruthy();
+    const storedCat = await findCatById(cat.id);
+    expect(storedCat?.archivedAt).toBeTruthy();
   });
 
   it("404s archiving a cat the caller is not a member of", async () => {

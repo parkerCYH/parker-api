@@ -12,7 +12,6 @@ export default defineConfig({
     env: {
       ...base.test?.env,
       BETTER_AUTH_URL: API,
-      ADMIN_DASHBOARD_URL: "http://localhost:3005",
       PARKER_API_BASE_URL: API,
       OPEN_METEO_URL: "http://open-meteo.compat.local/v1/forecast",
       AUTH_APP_DOMAINS: JSON.stringify({

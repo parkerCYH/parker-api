@@ -2,11 +2,7 @@ export { catCareRoutes } from "./routes.js";
 export {
   createCat,
   deleteCatCareDataForPlayers,
-  getCat,
-  getCatCarePlayer,
-  listAllCats,
   listBowelMovements,
-  listCatCarePlayers,
   listCatsForPlayer,
   listFluidInjections,
   listVomitRecords,

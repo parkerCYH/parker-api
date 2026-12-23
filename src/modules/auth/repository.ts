@@ -71,14 +71,6 @@ export async function grantAccess(playerId: string, rule: string): Promise<void>
     .onConflictDoNothing({ target: [playerGrants.playerId, playerGrants.rule] });
 }
 
-export async function listPlayerIdsWithGrant(rule: string): Promise<string[]> {
-  const rows = await db
-    .select({ playerId: playerGrants.playerId })
-    .from(playerGrants)
-    .where(eq(playerGrants.rule, rule));
-  return rows.map((row) => row.playerId);
-}
-
 export async function revokeAccess(playerId: string, rule: string): Promise<void> {
   await db.delete(playerGrants).where(and(eq(playerGrants.playerId, playerId), eq(playerGrants.rule, rule)));
 }

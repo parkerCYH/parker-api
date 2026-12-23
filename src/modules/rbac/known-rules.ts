@@ -11,5 +11,4 @@ export const KNOWN_RULES: KnownRule[] = [
   { rule: "admin.users.approve", description: "調整既有 User 的 Role" },
   { rule: "admin.whitelist.manage", description: "管理邀請白名單" },
   { rule: "rbac.roles.manage", description: "管理 Role/Rule 本身" },
-  { rule: "admin.catCare.viewAll", description: "查看 cat-care 的全部資料(gateway)" },
 ];

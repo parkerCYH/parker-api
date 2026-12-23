@@ -112,7 +112,6 @@ const RULE_PROBES: Record<string, { call: (token: string) => Response | Promise<
   },
   "admin.whitelist.manage": { call: (token) => adminGet("/whitelist", token), allowed: 200 },
   "rbac.roles.manage": { call: (token) => adminGet("/roles", token), allowed: 200 },
-  "admin.catCare.viewAll": { call: (token) => adminGet("/cat-care/cats", token), allowed: 200 },
 };
 
 describe("House Player User session on creation", () => {

@@ -119,10 +119,10 @@ describe("admin routes roles-users", () => {
     const body = await loginAs(invitedProfile);
     expect(body.user.status).toBe("approved");
 
-    const catCareRes = await app.request("/api/v1/admin/cat-care/cats", {
+    const usersRes = await app.request("/api/v1/admin/users", {
       headers: { authorization: `Bearer ${body.accessToken}` },
     });
-    expect(catCareRes.status).toBe(200);
+    expect(usersRes.status).toBe(200);
 
     const rolesRes = await app.request("/api/v1/admin/roles", {
       headers: { authorization: `Bearer ${body.accessToken}` },
@@ -199,7 +199,7 @@ describe("admin routes roles-users", () => {
     const knownRulesRes = await app.request("/api/v1/admin/rules", { headers: authHeader });
     expect(knownRulesRes.status).toBe(200);
     const knownRules = (await knownRulesRes.json()) as Array<{ rule: string; description: string }>;
-    expect(knownRules.some((r) => r.rule === "admin.catCare.viewAll")).toBe(true);
+    expect(knownRules.some((r) => r.rule === "admin.users.view")).toBe(true);
     expect(knownRules.every((r) => typeof r.description === "string" && r.description.length > 0)).toBe(
       true,
     );
