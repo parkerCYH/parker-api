@@ -93,4 +93,18 @@ describe("rbac", () => {
 
     expect(await listRulesForRole(role.id)).toEqual(["admin.users.view"]);
   });
+
+  it("跑完 migration,Owner、SuperAdmin、Viewer 都沒有 admin.catCare.viewAll,其他 Rule 不變", async () => {
+    const builtIn = (await listRoles()).filter((r) => ["Owner", "SuperAdmin", "Viewer"].includes(r.name));
+    expect(builtIn.map((r) => r.name).sort()).toEqual(["Owner", "SuperAdmin", "Viewer"]);
+    const snapshot = () =>
+      Promise.all(builtIn.map(async (r) => [r.name, (await listRulesForRole(r.id)).sort()] as const));
+    const migrated = await snapshot();
+    for (const [, rules] of migrated) expect(rules).not.toContain("admin.catCare.viewAll");
+
+    for (const role of builtIn) await addRuleToRole(role.id, "admin.catCare.viewAll");
+    await runMigrationFile("0024_remove_admin_cat_care_view_all.sql");
+
+    expect(await snapshot()).toEqual(migrated);
+  });
 });

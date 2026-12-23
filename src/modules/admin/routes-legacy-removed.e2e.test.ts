@@ -11,6 +11,7 @@ import {
   loginPlayerFrom,
   loginPlayerWithCatCareAccess,
   signInToAdmin,
+  trackCatId,
   trackEmail,
 } from "./routes.e2e.helpers.js";
 import { createHouseUser } from "./house-player.js";
@@ -106,6 +107,41 @@ describe("後台舊登入與核准流程已移除", () => {
       /^\/api\/v1\/admin\/(login\/|users\/\{id\}\/(approve|reject)|house-player\/login-code)/.test(path),
     );
     expect(removed).toEqual([]);
+  });
+
+  it("貓咪與 Player 真的存在時,後台的 8 支 cat-care API 一樣 404", async () => {
+    const player = await loginPlayerWithCatCareAccess();
+    const playerHeaders = { authorization: `Bearer ${player.accessToken}` };
+    const created = await app.request("/api/v1/cat-care/cats", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...playerHeaders },
+      body: JSON.stringify({ name: "Removed Gateway Cat" }),
+    });
+    expect(created.status).toBe(201);
+    const cat = (await created.json()) as { id: string };
+    trackCatId(cat.id);
+    expect((await app.request(`/api/v1/cat-care/cats/${cat.id}`, { headers: playerHeaders })).status).toBe(200);
+    const owner = await loginAs(OWNER_PROFILE);
+
+    const statuses: number[] = [];
+    for (const path of REMOVED_CAT_CARE_PATHS) {
+      const url = `/api/v1/admin${path.replace("{catId}", cat.id).replace("{playerId}", player.playerId)}`;
+      const res = await app.request(url, { headers: { authorization: `Bearer ${owner.accessToken}` } });
+      statuses.push(res.status);
+    }
+
+    expect(statuses).toEqual(REMOVED_CAT_CARE_PATHS.map(() => 404));
+  });
+
+  it("後台的 Rule 清單沒有 admin.catCare.viewAll", async () => {
+    const owner = await loginAs(OWNER_PROFILE);
+    const res = await app.request("/api/v1/admin/rules", {
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+    });
+    expect(res.status).toBe(200);
+    const rules = ((await res.json()) as Array<{ rule: string }>).map((r) => r.rule);
+    expect(rules).toContain("admin.users.view");
+    expect(rules).not.toContain("admin.catCare.viewAll");
   });
 
   it("有 Role 的人用 cat-care 舊登入的 token 打後台 API 回 401,同一 token 在 cat-care 照常能用", async () => {
