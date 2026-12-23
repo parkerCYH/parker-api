@@ -66,6 +66,10 @@ export async function cleanupAdminAfterAll() {
   adminClient = undefined;
 }
 
+export function trackEmail(email: string) {
+  createdEmails.add(email);
+}
+
 export function setCurrentProfile(profile: typeof OWNER_PROFILE) {
   currentProfile = profile;
   createdEmails.add(profile.email);
@@ -146,11 +150,17 @@ export async function loginWithRole(profile: typeof OWNER_PROFILE, roleName: str
 }
 export const CAT_CARE_REFERER = "http://test.cat-care.local/login";
 
+export const WEATHER_REFERER = "http://test.weather.local/login";
+
 export async function loginPlayerWithCatCareAccess() {
+  return loginPlayerFrom(CAT_CARE_REFERER);
+}
+
+export async function loginPlayerFrom(referer: string) {
   const playerProfile = {
     sub: `google-player-${randomUUID()}`,
     email: `player-${randomUUID()}@example.com`,
-    name: "Cat Care Player",
+    name: "Legacy Login Player",
     picture: "https://example.com/avatar.png",
   };
 
@@ -159,7 +169,7 @@ export async function loginPlayerWithCatCareAccess() {
 
   const result = await runGoogleLogin((path, init) => app.request(path, init), {
     startPath: "/api/v1/auth/google",
-    referer: CAT_CARE_REFERER,
+    referer,
   });
   const target = new URL(result.complete?.headers.get("location") ?? "");
   const exchange = await app.request("/api/v1/auth/exchange", {

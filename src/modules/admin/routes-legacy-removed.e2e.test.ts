@@ -4,12 +4,17 @@ import app from "../../app.js";
 import { env } from "../../shared/env.js";
 import {
   OWNER_PROFILE,
+  WEATHER_REFERER,
   cleanupAdminAfterAll,
   cleanupAdminAfterEach,
   loginAs,
+  loginPlayerFrom,
   loginPlayerWithCatCareAccess,
   signInToAdmin,
+  trackEmail,
 } from "./routes.e2e.helpers.js";
+import { createHouseUser } from "./house-player.js";
+import { findUserRowById } from "./testing.js";
 
 vi.mock("../../shared/env.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../shared/env.js")>();
@@ -51,6 +56,23 @@ describe("後台舊登入與核准流程已移除", () => {
     expect(res.status).toBe(404);
   });
 
+  it.each(["approve", "reject"])("對真的待審核 User 打 %s 回 404,資料沒變", async (action) => {
+    const pending = await createHouseUser({ status: "pending" });
+    trackEmail(pending.email);
+    const owner = await loginAs(OWNER_PROFILE);
+
+    const res = await app.request(`/api/v1/admin/users/${pending.userId}/${action}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${owner.accessToken}` },
+      body: JSON.stringify({ roleName: "Viewer" }),
+    });
+
+    expect(res.status).toBe(404);
+    const row = await findUserRowById(pending.userId);
+    expect(row?.roleId).toBeNull();
+    expect(row?.rejectedAt).toBeNull();
+  });
+
   it("/openapi.json 不列已移除的 API", async () => {
     const { paths } = (await (await app.request("/openapi.json")).json()) as { paths: Record<string, unknown> };
     expect(Object.keys(paths)).toContain("/api/v1/admin/users/{id}/role");
@@ -72,5 +94,18 @@ describe("後台舊登入與核准流程已移除", () => {
       expect((await app.request(path, { headers })).status).toBe(401);
     }
     expect((await app.request("/api/v1/cat-care/cats", { headers })).status).toBe(200);
+  });
+
+  it("有 Role 的人用 weather 舊登入的 token 打後台 API 回 401,同一 token 在 weather 照常能用", async () => {
+    const player = await loginPlayerFrom(WEATHER_REFERER);
+    mutableEnv.SUPER_ADMIN_EMAILS = `${OWNER_PROFILE.email},${player.profile.email}`;
+    expect((await signInToAdmin(player.profile)).me.status).toBe(200);
+    mutableEnv.SUPER_ADMIN_EMAILS = OWNER_PROFILE.email;
+
+    const headers = { authorization: `Bearer ${player.accessToken}` };
+    for (const path of ["/api/v1/admin/me", "/api/v1/admin/users", "/api/v1/admin/roles"]) {
+      expect((await app.request(path, { headers })).status).toBe(401);
+    }
+    expect((await app.request("/api/v1/weather/favorites", { headers })).status).toBe(200);
   });
 });
