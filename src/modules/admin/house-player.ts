@@ -10,7 +10,6 @@ import {
   KNOWN_RULES,
   listRolesByNamesInTx,
 } from "../rbac/index.js";
-import * as repo from "./repository.js";
 import { inviteWhitelist, users } from "./schema.js";
 
 export const HOUSE_USER_EMAIL_DOMAIN = "test.parker.local";
