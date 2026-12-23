@@ -37,12 +37,6 @@ export type ApplyOrLoginResult =
   | { status: "pending"; userId: string }
   | { status: "approved"; user: ReturnType<typeof toPublicUser> };
 
-// ADR-0001:User 不是自動註冊,是「申請 → 待審核 → 既有 User 核准」,除非命中下面兩種
-// 自動核准情境之一:
-//   1. 邀請白名單(Owner 預先登記 email + Role)——優先順序最高,是日常「已知會加入的人」用的
-//   2. SUPER_ADMIN_EMAILS bootstrap——系統剛啟動、還沒有任何 User 可以核准或維護白名單時的
-//      一次性特判,略過審核直接核准為 Owner(ADR-0007:Owner 才是 SuperAdmin 的規則超集)
-// 兩者都沒命中才落回原本「建立待審核紀錄」的流程。
 async function admit(player: { id: string; email: string }) {
   const user = await repo.findUserById(player.id);
   if (user?.roleId) return user;

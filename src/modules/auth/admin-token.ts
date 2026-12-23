@@ -2,12 +2,11 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { db } from "../../shared/db.js";
 import { verifySessionToken } from "./better-auth.js";
-import { registerOAuthClient } from "./oauth-clients.js";
 import { oauthAccessToken, oauthClient } from "./schema.js";
 
 export const ADMIN_OAUTH_CLIENT_NAME = "parker-admin";
 export const ADMIN_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
-const LOCAL_ADMIN_REDIRECT_URI = "http://localhost:3000/auth/callback";
+const HOUSE_ADMIN_CLIENT_ID = "house-parker-admin";
 
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("base64url");
@@ -43,25 +42,19 @@ export async function revokeOAuthAccessToken(token: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-async function ensureAdminClientId(): Promise<string> {
-  const [row] = await db
-    .select({ clientId: oauthClient.clientId })
-    .from(oauthClient)
-    .where(eq(oauthClient.name, ADMIN_OAUTH_CLIENT_NAME))
-    .limit(1);
-  if (row) return row.clientId;
-  const created = await registerOAuthClient({
-    name: ADMIN_OAUTH_CLIENT_NAME,
-    redirectUris: [LOCAL_ADMIN_REDIRECT_URI],
-  });
-  return created.clientId;
+async function ensureHouseAdminClient(): Promise<void> {
+  await db
+    .insert(oauthClient)
+    .values({ clientId: HOUSE_ADMIN_CLIENT_ID, name: ADMIN_OAUTH_CLIENT_NAME, redirectUris: [] })
+    .onConflictDoNothing({ target: oauthClient.clientId });
 }
 
 export async function issueAdminToken(playerId: string): Promise<string> {
   const token = randomBytes(32).toString("base64url");
+  await ensureHouseAdminClient();
   await db.insert(oauthAccessToken).values({
     token: hashToken(token),
-    clientId: await ensureAdminClientId(),
+    clientId: HOUSE_ADMIN_CLIENT_ID,
     userId: playerId,
     scopes: ["openid", "profile", "email"],
     createdAt: new Date(),
