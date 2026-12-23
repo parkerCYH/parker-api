@@ -93,3 +93,20 @@ export async function insertAccessToken(input: { token: string; clientId: string
 export async function expireAccessTokensOfClient(clientId: string) {
   await db.update(oauthAccessToken).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(oauthAccessToken.clientId, clientId));
 }
+
+export async function listAccessTokenExpiries(clientId: string) {
+  const rows = await db
+    .select({ expiresAt: oauthAccessToken.expiresAt })
+    .from(oauthAccessToken)
+    .where(eq(oauthAccessToken.clientId, clientId));
+  return rows.map((row) => row.expiresAt);
+}
+
+export async function expireAccessToken(token: string) {
+  const rows = await db
+    .update(oauthAccessToken)
+    .set({ expiresAt: new Date(Date.now() - 1000) })
+    .where(eq(oauthAccessToken.token, createHash("sha256").update(token).digest("base64url")))
+    .returning({ id: oauthAccessToken.id });
+  return rows.length;
+}
