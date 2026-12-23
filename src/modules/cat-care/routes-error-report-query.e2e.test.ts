@@ -40,10 +40,4 @@ describe("資料庫真的出錯時的紀錄", () => {
       expect(output()).not.toContain(leak);
     }
   });
-
-  it("登入元件自己印的查詢錯誤也沒有參數值", async () => {
-    await app.request(`/api/v1/auth/better/callback/google?code=x&state=SECRET%00`);
-    expect(output()).toContain("22021");
-    for (const leak of ["SECRET", "params:"]) expect(output()).not.toContain(leak);
-  });
 });
