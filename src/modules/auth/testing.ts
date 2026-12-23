@@ -89,3 +89,7 @@ export async function insertAccessToken(input: { token: string; clientId: string
     expiresAt: new Date(Date.now() + 60_000),
   });
 }
+
+export async function expireAccessTokensOfClient(clientId: string) {
+  await db.update(oauthAccessToken).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(oauthAccessToken.clientId, clientId));
+}
