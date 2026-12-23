@@ -1,6 +1,7 @@
 import { createEnv } from "@t3-oss/env-core";
 import { z } from "zod";
 import type { AppDomainConfig } from "../modules/auth/index.js";
+import { parseDisabledApps } from "./disabled-apps.js";
 
 // 型別安全的環境變數集中存取點(票 01 定案):process.env.X 散落在十個檔案裡各自 `?? ""` 兜底,
 // 缺漏的變數不會在啟動時被發現,而是拖到對應 route 被打到才噴出一句看不懂的業務錯誤(見
@@ -43,6 +44,17 @@ export const env = createEnv({
     OPEN_METEO_URL: z.string().url().optional(),
     KV_REST_API_URL: z.string().optional(),
     KV_REST_API_TOKEN: z.string().optional(),
+    DISABLED_APPS: z
+      .string()
+      .default("")
+      .transform((value, ctx) => {
+        try {
+          return parseDisabledApps(value);
+        } catch (error) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: (error as Error).message });
+          return z.NEVER;
+        }
+      }),
     HOUSE_PLAYER_ENABLED: z.string().default(""),
     EVE_DOUBLE_ENABLED: z.string().default(""),
     VERCEL_ENV: z.string().default(""),

@@ -2,6 +2,7 @@ import { swaggerUI } from "@hono/swagger-ui";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { cors } from "hono/cors";
 import { env } from "./shared/env.js";
+import { rejectDisabledApp } from "./shared/disabled-apps.js";
 import { housePlayerDeleteRoutes } from "./shared/house-player-delete-routes.js";
 import { isHousePlayerEnabled } from "./shared/house-player-gate.js";
 import { errorHandler } from "./shared/error-handler.js";
@@ -44,6 +45,10 @@ app.use(
     allowHeaders: ["Authorization", "Content-Type"],
   }),
 );
+
+for (const name of env.DISABLED_APPS) {
+  app.use(`/api/v1/${name}/*`, rejectDisabledApp);
+}
 
 // commit 本機沒有 VERCEL_GIT_COMMIT_SHA 時回 null,不因缺這個 Vercel 專屬變數而噴錯(票 10)。
 app.get("/health", (c) => c.json({ status: "ok", commit: env.VERCEL_GIT_COMMIT_SHA || null }));
