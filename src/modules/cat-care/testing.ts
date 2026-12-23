@@ -15,7 +15,7 @@ import {
   vomitRecords,
   weightRecords, bloodworkJobs } from "./schema.js";
 
-export { createBloodworkJob, findBloodworkJob } from "./repository.js";
+export { createBloodworkJob, findBloodworkJob, findCatById } from "./repository.js";
 export { createDraftBloodworkRecord, handleBloodworkRecognitionCallback } from "./service.js";
 
 const EMPTY_ADVICE = { summary: "ok", findings: [], recommendedActions: [] } as never;

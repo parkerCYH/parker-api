@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
-import { findCatById } from "./repository.js";
+import { findCatById } from "./testing.js";
 import {
   CAT_CARE_REFERER,
   AUTHORIZED_PROFILE,

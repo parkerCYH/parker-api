@@ -88,7 +88,6 @@ export async function findActiveCatById(catId: string) {
   return cat;
 }
 
-// admin gateway 用:不論是否已封存都回傳(ticket #20、#23)。
 export async function findCatById(catId: string) {
   const [cat] = await db.select().from(cats).where(eq(cats.id, catId)).limit(1);
   return cat;
