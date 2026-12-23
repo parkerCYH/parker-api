@@ -1,8 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import app from "../../app.js";
-import { runGoogleLogin, stubGoogleFetch as stubGoogleFetchWith } from "../../shared/google-login-stub.e2e.helpers.js";
-import { verifySessionToken } from "../auth/index.js";
-import { deletePlayerRowsById } from "../auth/testing.js";
+import { cookieHeaderFrom, extractState, runGoogleLogin, stubGoogleFetch as stubGoogleFetchWith } from "../../shared/google-login-stub.e2e.helpers.js";
+import { registerOAuthClient, verifySessionToken } from "../auth/index.js";
+import { deleteOAuthClientRows, deletePlayerRowsById, findPlayerRowsByEmail } from "../auth/testing.js";
 import { cleanupCatCareRows } from "../cat-care/testing.js";
 import { deleteRole } from "../rbac/index.js";
 import { cleanupHouseUserRows, findUserRowsByEmail } from "./testing.js";
@@ -41,6 +41,7 @@ async function deleteTrackedData(emails: string[]) {
   const userIds: string[] = [];
   for (const email of emails) {
     for (const row of await findUserRowsByEmail(email)) userIds.push(row.id);
+    for (const row of await findPlayerRowsByEmail(email)) createdPlayerIds.add(row.id);
   }
   const catIds = [...createdCatIds];
   const playerIds = [...createdPlayerIds];
@@ -61,6 +62,8 @@ export async function cleanupAdminAfterEach() {
 
 export async function cleanupAdminAfterAll() {
   await deleteTrackedData([...createdEmails]);
+  if (adminClient) await deleteOAuthClientRows([(await adminClient).clientId]);
+  adminClient = undefined;
 }
 
 export function setCurrentProfile(profile: typeof OWNER_PROFILE) {
@@ -72,65 +75,74 @@ export function stubGoogleFetch() {
   stubGoogleFetchWith(() => currentProfile);
 }
 
-export interface PendingResponse {
-  status: "pending";
-  userId: string;
-}
-
 export interface ApprovedResponse {
-  status: "approved";
   accessToken: string;
-  user: { id: string; email: string; name: string; avatarUrl?: string };
+  user: { id: string; email: string; name: string; avatarUrl?: string; status: string };
 }
 
-export function parseAdminCallbackRedirect(location: string) {
-  const url = new URL(location);
-  return {
-    status: url.searchParams.get("status"),
-    code: url.searchParams.get("code"),
-    userId: url.searchParams.get("userId"),
-  };
+const REDIRECT_URI = "https://test.admin.local/auth/callback";
+const OAUTH_BASE = "/api/v1/auth/better/oauth2";
+let adminClient: Promise<{ clientId: string; clientSecret: string }> | undefined;
+
+function locationOf(response: Response): URL {
+  return new URL(response.headers.get("location") ?? "", "http://localhost");
 }
-export async function loginAs(profile: typeof OWNER_PROFILE): Promise<Response> {
-  currentProfile = profile;
-  createdEmails.add(profile.email);
+
+export async function signInToAdmin(profile: typeof OWNER_PROFILE) {
+  setCurrentProfile(profile);
   stubGoogleFetch();
-
-  const result = await runGoogleLogin((path, init) => app.request(path, init), {
-    startPath: "/api/v1/admin/login/google",
+  adminClient ??= registerOAuthClient({ name: "parker-admin", redirectUris: [REDIRECT_URI] });
+  const client = await adminClient;
+  const verifier = randomBytes(32).toString("base64url");
+  const query = new URLSearchParams({
+    client_id: client.clientId,
+    redirect_uri: REDIRECT_URI,
+    response_type: "code",
+    scope: "openid profile email",
+    state: "app-state",
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    code_challenge_method: "S256",
   });
-  const redirect = parseAdminCallbackRedirect(result.complete?.headers.get("location") ?? "");
-
-  if (redirect.status === "pending") {
-    return new Response(JSON.stringify({ status: "pending", userId: redirect.userId }), { status: 202 });
-  }
-
-  const exchangeRes = await app.request("/api/v1/admin/login/exchange", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ code: redirect.code }),
-  });
-
-  const session = (await exchangeRes.json()) as { sessionToken: string; user: unknown };
-  return new Response(
-    JSON.stringify({ status: "approved", accessToken: session.sessionToken, user: session.user }),
-    { status: 200 },
+  const authorize = await app.request(`${OAUTH_BASE}/authorize?${query}`, { headers: { "sec-fetch-mode": "navigate" } });
+  const toGoogle = locationOf(authorize);
+  const start = await app.request(`${toGoogle.pathname}${toGoogle.search}`);
+  const callback = await app.request(
+    `/api/v1/auth/better/callback/google?code=fake&state=${extractState(locationOf(start).toString())}`,
+    { headers: { cookie: cookieHeaderFrom(start), "sec-fetch-mode": "navigate" } },
   );
-}
-export async function loginWithRole(profile: typeof OWNER_PROFILE, roleName: "Owner" | "SuperAdmin" | "Viewer") {
-  const applicantLogin = (await (await loginAs(profile)).json()) as PendingResponse;
-  const ownerLogin = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
-
-  await app.request(`/api/v1/admin/users/${applicantLogin.userId}/approve`, {
+  const token = await app.request(`${OAUTH_BASE}/token`, {
     method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${ownerLogin.accessToken}`,
-    },
-    body: JSON.stringify({ roleName }),
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      redirect_uri: REDIRECT_URI,
+      client_id: client.clientId,
+      client_secret: client.clientSecret,
+      code: locationOf(callback).searchParams.get("code") ?? "",
+      code_verifier: verifier,
+    }).toString(),
   });
+  const { access_token: accessToken } = (await token.json()) as { access_token: string };
+  const me = await app.request("/api/v1/admin/me", { headers: { authorization: `Bearer ${accessToken}` } });
+  return { accessToken, me };
+}
 
-  return (await (await loginAs(profile)).json()) as ApprovedResponse;
+export async function loginAs(profile: typeof OWNER_PROFILE): Promise<ApprovedResponse> {
+  const { accessToken, me } = await signInToAdmin(profile);
+  if (me.status !== 200) throw new Error(`admin sign-in refused with ${me.status}`);
+  return { accessToken, user: (await me.json()) as ApprovedResponse["user"] };
+}
+
+export async function loginWithRole(profile: typeof OWNER_PROFILE, roleName: string) {
+  const owner = await loginAs(OWNER_PROFILE);
+  setCurrentProfile(profile);
+  const invited = await app.request("/api/v1/admin/whitelist", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${owner.accessToken}` },
+    body: JSON.stringify({ email: profile.email, roleName }),
+  });
+  if (!invited.ok) throw new Error(`whitelist invite failed with ${invited.status}`);
+  return loginAs(profile);
 }
 export const CAT_CARE_REFERER = "http://test.cat-care.local/login";
 

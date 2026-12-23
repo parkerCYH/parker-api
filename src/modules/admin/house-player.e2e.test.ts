@@ -1,14 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
-import { runGoogleLogin, stubGoogleFetch } from "../../shared/google-login-stub.e2e.helpers.js";
-import { createRole, deleteRole, findRoleByName, KNOWN_RULES, listRulesForRole } from "../rbac/index.js";
+import { deleteRole, findRoleByName, KNOWN_RULES, listRulesForRole } from "../rbac/index.js";
 import { deletePlayerRowsById, findCredentialPassword, findPlayerRowsByEmail } from "../auth/testing.js";
 import { cleanupCatCareRows, findCatIdsOfPlayers } from "../cat-care/testing.js";
 import {
   cleanupHouseUserRows,
-  countLoginCodesOfUsers,
-  expireLoginCodesOfUser,
   failNextUserInsertInTransaction,
   findUserRowById,
   findUserRowsByEmail,
@@ -16,7 +13,6 @@ import {
   listSessionRowsOfUser,
   spyOnHouseUserTransaction,
 } from "./testing.js";
-import { rejectUser, updateUserRole } from "./repository.js";
 
 const ALL_RULES = KNOWN_RULES.map((entry) => entry.rule);
 
@@ -65,11 +61,6 @@ interface Created {
   rules: string[];
 }
 
-interface Approved {
-  sessionToken: string;
-  user: { id: string; email: string; name: string; avatarUrl: string | null; status: string };
-}
-
 function post(path: string, body: unknown, headers: Record<string, string> = {}) {
   return app.request(path, {
     method: "POST",
@@ -100,49 +91,23 @@ function adminGet(path: string, token: string, method = "GET") {
   return app.request(`/api/v1/admin${path}`, { method, headers: { authorization: `Bearer ${token}` } });
 }
 
-function loginCode(userId: string) {
-  return post("/api/v1/admin/house-player/login-code", { userId });
-}
-
-function exchange(code: string) {
-  return post("/api/v1/admin/login/exchange", { code });
-}
-
-async function googleLogin(profile: { sub: string; email: string; name: string }) {
-  stubGoogleFetch(() => ({ ...profile, picture: "https://example.com/avatar.png" }));
-  const result = await runGoogleLogin((path, init) => app.request(path, init), {
-    startPath: "/api/v1/admin/login/google",
-  });
-  const redirect = new URL(result.complete?.headers.get("location") ?? "");
-  return {
-    status: redirect.searchParams.get("status"),
-    code: redirect.searchParams.get("code"),
-    userId: redirect.searchParams.get("userId"),
-  };
-}
-
-function googleProfile(label: string) {
-  const id = randomUUID();
-  return { sub: `google-${label}-${id}`, email: `${label}-${id}@example.com`, name: `Google ${label}` };
-}
-
-async function createGoogleOnlyUser(label: string) {
-  const profile = googleProfile(label);
-  createdUserEmails.add(profile.email);
-  const result = await googleLogin(profile);
-  expect(result.status).toBe("pending");
-  return { profile, userId: result.userId as string };
-}
-
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
+function patchRole(userId: string, token: string) {
+  return app.request(`/api/v1/admin/users/${userId}/role`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    body: JSON.stringify({ roleName: "Viewer" }),
+  });
+}
+
 const RULE_PROBES: Record<string, { call: (token: string) => Response | Promise<Response>; allowed: number }> = {
   "admin.users.view": { call: (token) => adminGet("/users", token), allowed: 200 },
   "admin.users.approve": {
-    call: (token) => adminGet(`/users/${randomUUID()}/reject`, token, "POST"),
+    call: (token) => patchRole(randomUUID(), token),
     allowed: 404,
   },
   "admin.whitelist.manage": { call: (token) => adminGet("/whitelist", token), allowed: 200 },
@@ -176,15 +141,6 @@ describe("House Player User session on creation", () => {
     expect(await listSessionRowsOfUser(created.userId)).toHaveLength(0);
   });
 
-  it("matches Google login: pending and rejected Users both come back pending", async () => {
-    const pending = await createGoogleOnlyUser("pending");
-    const rejected = await createGoogleOnlyUser("rejected");
-    await rejectUser(rejected.userId);
-    const pendingAgain = await googleLogin(pending.profile);
-    const rejectedAgain = await googleLogin(rejected.profile);
-    expect(pendingAgain).toEqual({ status: "pending", code: null, userId: pending.userId });
-    expect(rejectedAgain).toEqual({ status: "pending", code: null, userId: rejected.userId });
-  });
 });
 
 describe("House Player User creation", () => {
@@ -247,37 +203,6 @@ describe("House Player User creation", () => {
   });
 });
 
-describe("House Player User one-time login code", () => {
-  it("exchanges once, then fails; expired fails", async () => {
-    const created = await createUser();
-    const { code } = (await (await loginCode(created.userId)).json()) as { code: string };
-    const first = await exchange(code);
-    expect(first.status).toBe(200);
-    expect(((await first.json()) as Approved).user.id).toBe(created.userId);
-    expect((await exchange(code)).status).not.toBe(200);
-
-    const expiring = (await (await loginCode(created.userId)).json()) as { code: string };
-    await expireLoginCodesOfUser(created.userId);
-    expect((await exchange(expiring.code)).status).not.toBe(200);
-  });
-
-  it("refuses real Users and unapproved House Players and stores nothing", async () => {
-    const real = await createGoogleOnlyUser("real");
-    const role = await createRole(`real-role-${randomUUID()}`);
-    createdRoleIds.add(role.id);
-    await updateUserRole(real.userId, { roleId: role.id, approvedBy: real.userId, approvedAt: new Date() });
-    const pending = await createUser({ status: "pending" });
-    const rejected = await createUser({ status: "rejected" });
-
-    expect((await loginCode(real.userId)).status).toBe(403);
-    expect((await loginCode(pending.userId)).status).toBe(409);
-    expect((await loginCode(rejected.userId)).status).toBe(409);
-    expect((await loginCode(randomUUID())).status).toBe(404);
-
-    expect(await countLoginCodesOfUsers([real.userId, pending.userId, rejected.userId])).toBe(0);
-  });
-});
-
 describe("environment gate", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -301,30 +226,19 @@ describe("environment gate", () => {
       return res;
     };
     return [
-      (await send("/api/v1/admin/house-player/login", { email: approved.email, password: "x" })).status,
+      (await send("/api/v1/admin/house-player/login", { email: "nobody@example.com", password: "x" })).status,
       (await send("/api/v1/admin/house-player", {})).status,
-      (await send("/api/v1/admin/house-player/login-code", { userId: approved.userId })).status,
     ];
   }
 
-  let approved: Created;
-
-  beforeAll(async () => {
-    approved = await createUser();
-  });
-
   it("has no routes when the switch is off, VERCEL_ENV is production, or only NODE_ENV is production", async () => {
-    expect(await statusesOf(await freshApp({ HOUSE_PLAYER_ENABLED: "" }))).toEqual([404, 404, 404]);
-    expect(await statusesOf(await freshApp({ HOUSE_PLAYER_ENABLED: "true", VERCEL_ENV: "production" }))).toEqual([
-      404, 404, 404,
-    ]);
-    expect(await statusesOf(await freshApp({ HOUSE_PLAYER_ENABLED: "true", NODE_ENV: "production" }))).toEqual([
-      404, 404, 404,
-    ]);
+    expect(await statusesOf(await freshApp({ HOUSE_PLAYER_ENABLED: "" }))).toEqual([404, 404]);
+    expect(await statusesOf(await freshApp({ HOUSE_PLAYER_ENABLED: "true", VERCEL_ENV: "production" }))).toEqual([404, 404]);
+    expect(await statusesOf(await freshApp({ HOUSE_PLAYER_ENABLED: "true", NODE_ENV: "production" }))).toEqual([404, 404]);
   });
 
   it("has routes when the switch is on in a non-production environment", async () => {
-    expect(await statusesOf(await freshApp({ HOUSE_PLAYER_ENABLED: "true" }))).toEqual([404, 201, 200]);
+    expect(await statusesOf(await freshApp({ HOUSE_PLAYER_ENABLED: "true" }))).toEqual([404, 201]);
   });
 });
 
@@ -333,14 +247,10 @@ describe("responses and logs", () => {
     const info = vi.spyOn(console, "info");
     const created = await createUser({ rules: ALL_RULES });
     const token = created.sessionToken as string;
-    const pending = await createUser({ status: "pending" });
-    const approveRes = await app.request(`/api/v1/admin/users/${pending.userId}/approve`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ roleName: "Viewer" }),
-    });
-    expect(approveRes.status).toBe(200);
-    expect(await approveRes.text()).not.toContain(token);
+    const target = await createUser();
+    const patchRes = await patchRole(target.userId, token);
+    expect(patchRes.status).toBe(200);
+    expect(await patchRes.text()).not.toContain(token);
     const bad = await createUserRaw({ rules: ["not.a.rule"] });
     expect(bad.status).toBe(400);
     expect(await bad.text()).not.toContain("sessionToken");
@@ -371,7 +281,7 @@ describe("Player and User tokens do not cross", () => {
     expect((await playerApi(player.sessionToken)).status).toBe(200);
     expect((await adminGet("/users", user.sessionToken)).status).toBe(200);
 
-    expect((await adminGet("/users", player.sessionToken)).status).toBe(403);
+    expect((await adminGet("/users", player.sessionToken)).status).toBe(401);
     expect((await playerApi(user.sessionToken)).status).toBe(401);
   });
 });

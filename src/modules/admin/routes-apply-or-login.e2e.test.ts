@@ -3,12 +3,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import app from "../../app.js";
 import { env } from "../../shared/env.js";
 import { listRoles } from "../rbac/index.js";
+import { createHouseUser } from "./house-player.js";
 import { findUserRowById, findUserRowsByEmail } from "./testing.js";
 import {
   OWNER_PROFILE,
-  PendingResponse,
-  ApprovedResponse,
   loginAs,
+  signInToAdmin,
   cleanupAdminAfterEach,
   cleanupAdminAfterAll,
 } from "./routes.e2e.helpers.js";
@@ -29,11 +29,7 @@ function newProfile(label: string) {
   };
 }
 
-async function loginOwner() {
-  return (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
-}
-
-describe("admin routes apply or login", () => {
+describe("admin routes first sign-in", () => {
   beforeAll(() => {
     mutableEnv.SUPER_ADMIN_EMAILS = OWNER_PROFILE.email;
   });
@@ -49,7 +45,7 @@ describe("admin routes apply or login", () => {
   });
 
   it("records the whitelist creator as approver on a whitelisted first login", async () => {
-    const owner = await loginOwner();
+    const owner = await loginAs(OWNER_PROFILE);
     const invited = newProfile("approver");
 
     const addRes = await app.request("/api/v1/admin/whitelist", {
@@ -59,9 +55,7 @@ describe("admin routes apply or login", () => {
     });
     expect(addRes.ok).toBe(true);
 
-    const res = await loginAs(invited);
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as ApprovedResponse;
+    const body = await loginAs(invited);
     expect((await findUserRowById(body.user.id))?.approvedBy).toBe(owner.user.id);
   });
 
@@ -69,29 +63,21 @@ describe("admin routes apply or login", () => {
     const profile = newProfile("mixed-case");
     mutableEnv.SUPER_ADMIN_EMAILS = `${OWNER_PROFILE.email}, ${profile.email.toUpperCase()}`;
 
-    const res = await loginAs(profile);
+    const body = await loginAs(profile);
 
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as ApprovedResponse;
     const ownerRole = (await listRoles()).find((role) => role.name === "Owner");
     expect((await findUserRowById(body.user.id))?.roleId).toBe(ownerRole?.id);
   });
 
   it("lets a rejected User in after their email is added to SUPER_ADMIN_EMAILS", async () => {
-    const owner = await loginOwner();
-    const profile = newProfile("rejected");
-    const { userId } = (await (await loginAs(profile)).json()) as PendingResponse;
-
-    const rejectRes = await app.request(`/api/v1/admin/users/${userId}/reject`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${owner.accessToken}` },
-    });
-    expect(rejectRes.ok).toBe(true);
+    const rejected = await createHouseUser({ status: "rejected" });
+    const userId = rejected.userId;
+    const profile = { ...newProfile("rejected"), sub: `google-rejected-${userId}`, email: rejected.email };
+    expect((await signInToAdmin(profile)).me.status).toBe(403);
     mutableEnv.SUPER_ADMIN_EMAILS = `${OWNER_PROFILE.email},${profile.email}`;
 
-    const res = await loginAs(profile);
+    await loginAs(profile);
 
-    expect(res.status).toBe(200);
     const ownerRole = (await listRoles()).find((role) => role.name === "Owner");
     expect((await findUserRowById(userId))?.roleId).toBe(ownerRole?.id);
     expect((await findUserRowById(userId))?.rejectedAt).toBeNull();

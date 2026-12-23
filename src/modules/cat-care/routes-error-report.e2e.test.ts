@@ -145,7 +145,7 @@ describe("錯誤紀錄", () => {
     expect((await app.request(`${BASE}/cats`)).status).toBe(401);
     expect((await call(`${BASE}/cats`, "{}")).status).toBe(400);
     expect((await call(`${BASE}/cats/${randomUUID()}/weight-records`, undefined, "GET")).status).toBe(404);
-    expect((await call("/api/v1/admin/roles", undefined, "GET")).status).toBe(403);
+    expect((await call("/api/v1/admin/roles", undefined, "GET")).status).toBe(401);
 
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(events()).toHaveLength(0);

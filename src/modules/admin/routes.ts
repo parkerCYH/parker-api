@@ -124,8 +124,6 @@ adminRoutes.openapi(meRoute, async (c) => {
   return c.json(user, 200);
 });
 
-// User 列表 / 調整 Role(ticket #19):列表用新的 admin.users.view(唯讀,Owner/
-// SuperAdmin/Viewer 都有),調整 Role 用 admin.users.approve。
 const listUsersRoute = createRoute({
   method: "get",
   path: "/users",

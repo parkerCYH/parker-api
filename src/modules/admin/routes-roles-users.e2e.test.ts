@@ -3,11 +3,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import app from "../../app.js";
 import { env } from "../../shared/env.js";
 import { createRole } from "../rbac/index.js";
+import { createHouseUser, deleteHouseUsers } from "./house-player.js";
 import {
   OWNER_PROFILE,
-  PendingResponse,
-  ApprovedResponse,
   loginAs,
+  signInToAdmin,
   loginWithRole,
   cleanupAdminAfterEach,
   cleanupAdminAfterAll,
@@ -36,7 +36,7 @@ describe("admin routes roles-users", () => {
   });
 
   it("lets an Owner manage Roles and their rules end to end", async () => {
-    const owner = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
+    const owner = await loginAs(OWNER_PROFILE);
     const authHeader = { authorization: `Bearer ${owner.accessToken}` };
 
     const createRes = await app.request("/api/v1/admin/roles", {
@@ -95,7 +95,7 @@ describe("admin routes roles-users", () => {
   });
 
   it("auto-approves a whitelisted email with the pre-assigned Role on first login (ADR-0001)", async () => {
-    const owner = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
+    const owner = await loginAs(OWNER_PROFILE);
     const authHeader = { authorization: `Bearer ${owner.accessToken}` };
 
     const invitedProfile = {
@@ -116,10 +116,8 @@ describe("admin routes roles-users", () => {
     const entries = (await listRes.json()) as Array<{ email: string }>;
     expect(entries.some((e) => e.email === invitedProfile.email)).toBe(true);
 
-    const loginRes = await loginAs(invitedProfile);
-    expect(loginRes.status).toBe(200);
-    const body = (await loginRes.json()) as ApprovedResponse;
-    expect(body.status).toBe("approved");
+    const body = await loginAs(invitedProfile);
+    expect(body.user.status).toBe("approved");
 
     const catCareRes = await app.request("/api/v1/admin/cat-care/cats", {
       headers: { authorization: `Bearer ${body.accessToken}` },
@@ -132,8 +130,8 @@ describe("admin routes roles-users", () => {
     expect(rolesRes.status).toBe(403);
   });
 
-  it("removes a whitelist entry so the email falls back to the pending flow", async () => {
-    const owner = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
+  it("removes a whitelist entry so the email is refused again", async () => {
+    const owner = await loginAs(OWNER_PROFILE);
     const authHeader = { authorization: `Bearer ${owner.accessToken}` };
 
     const removedProfile = {
@@ -155,23 +153,15 @@ describe("admin routes roles-users", () => {
     );
     expect(deleteRes.status).toBe(204);
 
-    const loginRes = await loginAs(removedProfile);
-    expect(loginRes.status).toBe(202);
-    const body = (await loginRes.json()) as PendingResponse;
-    expect(body.status).toBe("pending");
+    const { me } = await signInToAdmin(removedProfile);
+    expect(me.status).toBe(403);
   });
 
   it("lists Users filtered by status (requires admin.users.view)", async () => {
-    const owner = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
+    const owner = await loginAs(OWNER_PROFILE);
     const authHeader = { authorization: `Bearer ${owner.accessToken}` };
 
-    const pendingProfile = {
-      sub: `google-list-pending-${randomUUID()}`,
-      email: `list-pending-${randomUUID()}@example.com`,
-      name: "List Pending",
-      picture: "https://example.com/avatar.png",
-    };
-    const pendingLogin = (await (await loginAs(pendingProfile)).json()) as PendingResponse;
+    const pendingLogin = await createHouseUser({ status: "pending" });
 
     const pendingRes = await app.request("/api/v1/admin/users?status=pending", { headers: authHeader });
     expect(pendingRes.status).toBe(200);
@@ -186,10 +176,11 @@ describe("admin routes roles-users", () => {
     const allRes = await app.request("/api/v1/admin/users", { headers: authHeader });
     const allList = (await allRes.json()) as Array<{ id: string }>;
     expect(allList.some((u) => u.id === pendingLogin.userId)).toBe(true);
+    await deleteHouseUsers([pendingLogin.userId]);
   });
 
   it("lets an Owner query a Role's current rules and the KNOWN_RULES catalog (ticket #21)", async () => {
-    const owner = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
+    const owner = await loginAs(OWNER_PROFILE);
     const authHeader = { authorization: `Bearer ${owner.accessToken}` };
 
     const role = await createRole(`Rule-Query-${randomUUID()}`);

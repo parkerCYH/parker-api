@@ -1,15 +1,8 @@
-import { createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "../../shared/db.js";
 import { loginExchangeCodes, players, sessions } from "../auth/index.js";
 import { inviteWhitelist, users } from "./schema.js";
-
-export async function expireLoginExchangeCode(code: string) {
-  await db
-    .update(loginExchangeCodes)
-    .set({ expiresAt: new Date(Date.now() - 1000) })
-    .where(eq(loginExchangeCodes.codeHash, createHash("sha256").update(code).digest("hex")));
-}
 
 export async function spyOnHouseUserTransaction() {
   const { vi } = await import("vitest");
@@ -55,24 +48,8 @@ export async function findUserRowsByName(name: string) {
   return db.select({ id: users.id }).from(users).innerJoin(players, eq(players.id, users.id)).where(eq(players.name, name));
 }
 
-export async function expireLoginCodesOfUser(userId: string) {
-  await db
-    .update(loginExchangeCodes)
-    .set({ expiresAt: new Date(Date.now() - 1000) })
-    .where(eq(loginExchangeCodes.userId, userId));
-}
-
-export async function countLoginCodesOfUsers(userIds: string[]) {
-  const rows = await db.select().from(loginExchangeCodes).where(inArray(loginExchangeCodes.userId, userIds));
-  return rows.length;
-}
-
 export async function listSessionRowsOfUser(userId: string) {
   return db.select().from(sessions).where(eq(sessions.userId, userId));
-}
-
-export async function markUserRejectedWithoutRole(userId: string) {
-  await db.update(users).set({ roleId: null, rejectedAt: new Date() }).where(eq(users.id, userId));
 }
 
 export async function insertWhitelistRow(input: { email: string; roleId: string; createdBy: string }) {
@@ -121,4 +98,12 @@ export async function setUserRoleRow(userId: string, roleId: string | null | und
 
 export async function approveUserRow(userId: string, input: { roleId: string; approvedBy: string }) {
   await db.update(users).set({ roleId: input.roleId, approvedBy: input.approvedBy, approvedAt: new Date() }).where(eq(users.id, userId));
+}
+
+export async function insertLoginCodeRow(userId: string) {
+  await db.insert(loginExchangeCodes).values({ codeHash: randomUUID(), userId, expiresAt: new Date(Date.now() + 60_000) });
+}
+
+export async function insertSessionRow(userId: string) {
+  await db.insert(sessions).values({ userId, token: randomUUID(), expiresAt: new Date(Date.now() + 60_000) });
 }

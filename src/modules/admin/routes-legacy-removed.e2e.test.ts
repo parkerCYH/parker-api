@@ -1,0 +1,76 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import app from "../../app.js";
+import { env } from "../../shared/env.js";
+import {
+  OWNER_PROFILE,
+  cleanupAdminAfterAll,
+  cleanupAdminAfterEach,
+  loginAs,
+  loginPlayerWithCatCareAccess,
+  signInToAdmin,
+} from "./routes.e2e.helpers.js";
+
+vi.mock("../../shared/env.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../shared/env.js")>();
+  return { env: { ...actual.env } };
+});
+
+const mutableEnv = env as { -readonly [K in keyof typeof env]: (typeof env)[K] };
+
+const REMOVED_ROUTES = [
+  ["GET", "/login/google"],
+  ["GET", "/login/google/failed"],
+  ["GET", "/login/google/complete"],
+  ["POST", "/login/exchange"],
+  ["POST", `/users/${randomUUID()}/approve`],
+  ["POST", `/users/${randomUUID()}/reject`],
+  ["POST", "/house-player/login-code"],
+] as const;
+
+describe("後台舊登入與核准流程已移除", () => {
+  beforeAll(() => {
+    mutableEnv.SUPER_ADMIN_EMAILS = OWNER_PROFILE.email;
+  });
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await cleanupAdminAfterEach();
+  });
+
+  afterAll(async () => {
+    await cleanupAdminAfterAll();
+  });
+
+  it.each(REMOVED_ROUTES)("%s /api/v1/admin%s 回 404,有 Owner token 也一樣", async (method, path) => {
+    const owner = await loginAs(OWNER_PROFILE);
+    const res = await app.request(`/api/v1/admin${path}`, {
+      method,
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+    });
+    expect(res.status).toBe(404);
+  });
+
+  it("/openapi.json 不列已移除的 API", async () => {
+    const { paths } = (await (await app.request("/openapi.json")).json()) as { paths: Record<string, unknown> };
+    expect(Object.keys(paths)).toContain("/api/v1/admin/users/{id}/role");
+    const removed = Object.keys(paths).filter((path) =>
+      /^\/api\/v1\/admin\/(login\/|users\/\{id\}\/(approve|reject)|house-player\/login-code)/.test(path),
+    );
+    expect(removed).toEqual([]);
+  });
+
+  it("有 Role 的人用 cat-care 舊登入的 token 打後台 API 回 401,同一 token 在 cat-care 照常能用", async () => {
+    const player = await loginPlayerWithCatCareAccess();
+    const profile = { ...player.profile };
+    mutableEnv.SUPER_ADMIN_EMAILS = `${OWNER_PROFILE.email},${profile.email}`;
+    expect((await signInToAdmin(profile)).me.status).toBe(200);
+    mutableEnv.SUPER_ADMIN_EMAILS = OWNER_PROFILE.email;
+
+    const headers = { authorization: `Bearer ${player.accessToken}` };
+    for (const path of ["/api/v1/admin/me", "/api/v1/admin/users", "/api/v1/admin/roles"]) {
+      expect((await app.request(path, { headers })).status).toBe(401);
+    }
+    expect((await app.request("/api/v1/cat-care/cats", { headers })).status).toBe(200);
+  });
+});

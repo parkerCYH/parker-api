@@ -147,7 +147,7 @@ describe("#204 acceptance", () => {
     expect(me.status).toBe(200);
   });
 
-  it.each(["/api/v1/auth/google", "/api/v1/admin/login/google", "new login"])(
+  it.each(["/api/v1/auth/google", "new login"])(
     "goes to Google again with the cookies left in the browser after %s",
     async (flow) => {
       newProfile();

@@ -3,7 +3,6 @@ import app from "../../app.js";
 import { env } from "../../shared/env.js";
 import {
   OWNER_PROFILE,
-  ApprovedResponse,
   loginAs,
   loginPlayerWithCatCareAccess,
   cleanupAdminAfterEach,
@@ -35,9 +34,9 @@ describe("admin routes me and logout", () => {
     await cleanupAdminAfterAll();
   });
 
-  it("GET /me returns the same user as login/exchange; logout revokes only that session", async () => {
-    const first = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
-    const second = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
+  it("GET /me returns the the signed-in user; logout revokes only that session", async () => {
+    const first = await loginAs(OWNER_PROFILE);
+    const second = await loginAs(OWNER_PROFILE);
 
     const me = await app.request("/api/v1/admin/me", { headers: bearer(first.accessToken) });
     expect(me.status).toBe(200);
@@ -54,9 +53,9 @@ describe("admin routes me and logout", () => {
     expect((await app.request("/api/v1/admin/me", { headers: bearer("not-a-token") })).status).toBe(401);
   });
 
-  it("GET /me returns 403 for an account that is not an approved User", async () => {
+  it("GET /me returns 401 for a cat-care token from the old login", async () => {
     const player = await loginPlayerWithCatCareAccess();
     const res = await app.request("/api/v1/admin/me", { headers: bearer(player.accessToken) });
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(401);
   });
 });

@@ -3,12 +3,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import app from "../../app.js";
 import { env } from "../../shared/env.js";
 import { createRole } from "../rbac/index.js";
-import { updateUserRole } from "./repository.js";
+import { insertWhitelistRow } from "./testing.js";
 import {
   OWNER_PROFILE,
-  PendingResponse,
-  ApprovedResponse,
   loginAs,
+  setCurrentProfile,
   loginWithRole,
   loginPlayerWithCatCareAccess,
   cleanupAdminAfterEach,
@@ -39,7 +38,7 @@ describe("admin routes gateway", () => {
   });
 
   it("lets an Owner call the cat-care gateway route", async () => {
-    const login = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
+    const login = await loginAs(OWNER_PROFILE);
 
     const res = await app.request("/api/v1/admin/cat-care/cats", {
       headers: { authorization: `Bearer ${login.accessToken}` },
@@ -75,16 +74,10 @@ describe("admin routes gateway", () => {
       name: "No Rules User",
       picture: "https://example.com/avatar.png",
     };
-    const applicantLogin = (await (await loginAs(noRulesApplicant)).json()) as PendingResponse;
-    const ownerLogin = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
-
-    await updateUserRole(applicantLogin.userId, {
-      roleId: noRulesRole.id,
-      approvedBy: ownerLogin.user.id,
-      approvedAt: new Date(),
-    });
-
-    const noRulesLogin = (await (await loginAs(noRulesApplicant)).json()) as ApprovedResponse;
+    const owner = await loginAs(OWNER_PROFILE);
+    setCurrentProfile(noRulesApplicant);
+    await insertWhitelistRow({ email: noRulesApplicant.email, roleId: noRulesRole.id, createdBy: owner.user.id });
+    const noRulesLogin = await loginAs(noRulesApplicant);
 
     const res = await app.request("/api/v1/admin/cat-care/cats", {
       headers: { authorization: `Bearer ${noRulesLogin.accessToken}` },
@@ -99,7 +92,7 @@ describe("admin routes gateway", () => {
   });
 
   it("gives an Owner a single cat's detail, bowel movements, and weight records via the gateway", async () => {
-    const owner = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
+    const owner = await loginAs(OWNER_PROFILE);
     const adminAuthHeader = { authorization: `Bearer ${owner.accessToken}` };
 
     const player = await loginPlayerWithCatCareAccess();
@@ -170,7 +163,7 @@ describe("admin routes gateway", () => {
   });
 
   it("keeps an archived cat visible via the gateway, with archivedAt set (ticket #23)", async () => {
-    const owner = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
+    const owner = await loginAs(OWNER_PROFILE);
     const adminAuthHeader = { authorization: `Bearer ${owner.accessToken}` };
 
     const player = await loginPlayerWithCatCareAccess();
@@ -208,7 +201,7 @@ describe("admin routes gateway", () => {
   });
 
   it("surfaces chipPlayerId via the gateway list and detail routes (ticket #25)", async () => {
-    const owner = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
+    const owner = await loginAs(OWNER_PROFILE);
     const adminAuthHeader = { authorization: `Bearer ${owner.accessToken}` };
 
     const player = await loginPlayerWithCatCareAccess();
@@ -240,7 +233,7 @@ describe("admin routes gateway", () => {
   });
 
   it("404s the cat detail/records gateway routes for a nonexistent cat", async () => {
-    const owner = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
+    const owner = await loginAs(OWNER_PROFILE);
     const authHeader = { authorization: `Bearer ${owner.accessToken}` };
     const fakeCatId = randomUUID();
 
@@ -254,7 +247,7 @@ describe("admin routes gateway", () => {
   });
 
   it("lists cat-care-related Players with profile info via the gateway", async () => {
-    const owner = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
+    const owner = await loginAs(OWNER_PROFILE);
     const adminAuthHeader = { authorization: `Bearer ${owner.accessToken}` };
 
     const player = await loginPlayerWithCatCareAccess();
@@ -275,7 +268,7 @@ describe("admin routes gateway", () => {
   });
 
   it("404s the Player detail gateway route for a Player unrelated to cat-care", async () => {
-    const owner = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
+    const owner = await loginAs(OWNER_PROFILE);
     const authHeader = { authorization: `Bearer ${owner.accessToken}` };
 
     const res = await app.request(`/api/v1/admin/cat-care/players/${randomUUID()}`, { headers: authHeader });
@@ -292,16 +285,10 @@ describe("admin routes gateway", () => {
       name: "No CatCare Rules User",
       picture: "https://example.com/avatar.png",
     };
-    const applicantLogin = (await (await loginAs(noRulesApplicant)).json()) as PendingResponse;
-    const ownerLogin = (await (await loginAs(OWNER_PROFILE)).json()) as ApprovedResponse;
-
-    await updateUserRole(applicantLogin.userId, {
-      roleId: noRulesRole.id,
-      approvedBy: ownerLogin.user.id,
-      approvedAt: new Date(),
-    });
-
-    const noRulesLogin = (await (await loginAs(noRulesApplicant)).json()) as ApprovedResponse;
+    const owner = await loginAs(OWNER_PROFILE);
+    setCurrentProfile(noRulesApplicant);
+    await insertWhitelistRow({ email: noRulesApplicant.email, roleId: noRulesRole.id, createdBy: owner.user.id });
+    const noRulesLogin = await loginAs(noRulesApplicant);
     const authHeader = { authorization: `Bearer ${noRulesLogin.accessToken}` };
     const someId = randomUUID();
 
