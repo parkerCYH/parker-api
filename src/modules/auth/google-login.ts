@@ -2,7 +2,6 @@ import { env } from "../../shared/env.js";
 import { auth } from "./better-auth.js";
 
 export const GOOGLE_COMPLETE_PATH = "/api/v1/auth/google/complete";
-export const ADMIN_COMPLETE_PATH = "/api/v1/admin/login/google/complete";
 export const GOOGLE_FAILED_PATH = "/api/v1/auth/google/failed";
 
 const STATE_ERROR_CODES = new Set([

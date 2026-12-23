@@ -1,6 +1,6 @@
 import { listRoles, roleHasRule } from "../rbac/index.js";
 import { env } from "../../shared/env.js";
-import { exchangeLoginCode, getPlayerProfile } from "../auth/index.js";
+import { getPlayerProfile } from "../auth/index.js";
 import * as repo from "./repository.js";
 
 function isBootstrapOwnerEmail(email: string): boolean {
@@ -33,10 +33,6 @@ export function toPublicUser(user: {
   };
 }
 
-export type ApplyOrLoginResult =
-  | { status: "pending"; userId: string }
-  | { status: "approved"; user: ReturnType<typeof toPublicUser> };
-
 async function admit(player: { id: string; email: string }) {
   const user = await repo.findUserById(player.id);
   if (user?.roleId) return user;
@@ -48,17 +44,6 @@ async function admit(player: { id: string; email: string }) {
 
   const approval = { roleId, approvedBy: whitelistEntry?.createdBy, approvedAt: new Date() };
   return user ? repo.updateUserRole(player.id, approval) : repo.createUser({ id: player.id, ...approval });
-}
-
-export async function applyOrLogin(player: { id: string; email: string }): Promise<ApplyOrLoginResult> {
-  const admitted = await admit(player);
-  if (admitted) return { status: "approved", user: toPublicUser(admitted) };
-
-  const user = (await repo.findUserById(player.id)) ?? (await repo.createUser({ id: player.id }));
-  if (!user) {
-    throw new Error("user_not_found");
-  }
-  return { status: "pending", userId: user.id };
 }
 
 export async function admitAdminUser(playerId: string) {
@@ -113,14 +98,6 @@ export async function listUsers(status?: repo.UserStatus) {
   return rows.map(toPublicUser);
 }
 
-export async function rejectUser(targetUserId: string) {
-  const user = await repo.rejectUser(targetUserId);
-  if (!user) {
-    throw new Error("user_not_found");
-  }
-  return toPublicUser(user);
-}
-
 export async function addToWhitelist(callerId: string, email: string, roleName: string) {
   const roleId = await findRoleIdByName(roleName);
   if (!roleId) {
@@ -136,12 +113,4 @@ export async function listWhitelist() {
 
 export async function removeFromWhitelist(email: string): Promise<void> {
   return repo.deleteWhitelistEntryByEmail(email);
-}
-
-export async function exchangeAdminLoginCode(code: string) {
-  const exchanged = await exchangeLoginCode(code);
-  if (!exchanged) return undefined;
-  const user = await repo.findUserById(exchanged.playerId);
-  if (!user) return undefined;
-  return { sessionToken: exchanged.sessionToken, user: toPublicUser(user) };
 }

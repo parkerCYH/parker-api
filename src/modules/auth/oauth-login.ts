@@ -1,6 +1,6 @@
 import { env } from "../../shared/env.js";
 import { auth } from "./better-auth.js";
-import { ADMIN_COMPLETE_PATH, GOOGLE_COMPLETE_PATH, isUrlBody, mapGoogleError, redirectWithCookies } from "./google-login.js";
+import { GOOGLE_COMPLETE_PATH, isUrlBody, mapGoogleError, redirectWithCookies } from "./google-login.js";
 import { findOAuthClient } from "./oauth-clients.js";
 
 export const OAUTH_FAILED_PATH = "/api/v1/auth/oauth/failed";
@@ -37,7 +37,7 @@ export async function failedOAuthRedirect(query: Record<string, string>): Promis
 
 function isGoogleCompleteUrl(location: string): boolean {
   const target = new URL(location, env.BETTER_AUTH_URL);
-  return [GOOGLE_COMPLETE_PATH, ADMIN_COMPLETE_PATH].some((path) => {
+  return [GOOGLE_COMPLETE_PATH].some((path) => {
     const complete = new URL(path, env.BETTER_AUTH_URL);
     return target.origin === complete.origin && target.pathname === complete.pathname;
   });

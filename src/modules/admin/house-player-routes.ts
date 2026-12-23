@@ -3,7 +3,6 @@ import { HouseDeleteRejected } from "../../shared/house-delete-rejected.js";
 import {
   HouseUserError,
   createHouseUser,
-  createHouseUserLoginCode,
   deleteHouseUsers,
 } from "./house-player.js";
 
@@ -25,10 +24,6 @@ const createResponseSchema = z.object({
   roleName: z.string().optional(),
   rules: z.array(z.string()),
 });
-
-const loginCodeBodySchema = z.object({ userId: z.string().uuid() });
-
-const loginCodeResponseSchema = z.object({ code: z.string(), expiresInSeconds: z.number() });
 
 export const adminHousePlayerRoutes = new OpenAPIHono();
 
@@ -55,33 +50,6 @@ adminHousePlayerRoutes.openapi(createRouteDef, async (c) => {
     return c.json(created, 201);
   } catch (error) {
     if (error instanceof HouseUserError) return c.json({ error: error.code }, 400);
-    throw error;
-  }
-});
-
-const loginCodeRoute = createRoute({
-  method: "post",
-  path: "/login-code",
-  tags: ["admin-house-player"],
-  summary: "Issue a one-time login exchange code for an approved House Player User (local and test environments only)",
-  request: { body: { content: { "application/json": { schema: loginCodeBodySchema } } } },
-  responses: {
-    200: { description: "Issued", content: { "application/json": { schema: loginCodeResponseSchema } } },
-    403: { description: "Not a House Player", content: { "application/json": { schema: errorResponseSchema } } },
-    404: { description: "User not found", content: { "application/json": { schema: errorResponseSchema } } },
-    409: { description: "User is not approved", content: { "application/json": { schema: errorResponseSchema } } },
-  },
-});
-
-adminHousePlayerRoutes.openapi(loginCodeRoute, async (c) => {
-  try {
-    return c.json(await createHouseUserLoginCode(c.req.valid("json").userId), 200);
-  } catch (error) {
-    if (error instanceof HouseUserError) {
-      if (error.code === "user_not_found") return c.json({ error: error.code }, 404);
-      if (error.code === "not_house_player") return c.json({ error: error.code }, 403);
-      if (error.code === "not_approved") return c.json({ error: error.code }, 409);
-    }
     throw error;
   }
 });

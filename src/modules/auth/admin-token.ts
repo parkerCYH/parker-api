@@ -1,7 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { db } from "../../shared/db.js";
-import { verifySessionToken } from "./better-auth.js";
 import { oauthAccessToken, oauthClient } from "./schema.js";
 
 export const ADMIN_OAUTH_CLIENT_NAME = "parker-admin";
@@ -30,8 +29,7 @@ async function findAdminAccessToken(token: string) {
 
 export async function verifyAdminToken(token: string): Promise<{ playerId: string } | undefined> {
   const row = await findAdminAccessToken(token);
-  if (row?.userId) return { playerId: row.userId };
-  return verifySessionToken(token);
+  return row?.userId ? { playerId: row.userId } : undefined;
 }
 
 export async function revokeOAuthAccessToken(token: string): Promise<boolean> {

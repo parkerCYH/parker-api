@@ -59,14 +59,6 @@ export async function updateUserRole(
   return findUserById(userId);
 }
 
-export async function rejectUser(userId: string) {
-  await db
-    .update(users)
-    .set({ rejectedAt: new Date(), updatedAt: new Date() })
-    .where(eq(users.id, userId));
-  return findUserById(userId);
-}
-
 export async function listUsers(status?: UserStatus) {
   if (status === "pending") {
     return selectUsers().where(and(isNull(users.roleId), isNull(users.rejectedAt)));

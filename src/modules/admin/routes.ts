@@ -1,12 +1,5 @@
 import {
-  createLoginExchangeCode,
   getPlayerProfile,
-  isStateError,
-  mapGoogleError,
-  redirectWithCookies,
-  startGoogleLogin,
-  ADMIN_COMPLETE_PATH,
-  takeSocialSession,
   verifyAdminToken,
   revokeOAuthAccessToken,
   readBearerToken,
@@ -32,7 +25,6 @@ import {
 } from "../rbac/index.js";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { env } from "../../shared/env.js";
 import {
   addToWhitelist,
   approveUser,
@@ -40,12 +32,9 @@ import {
   canManageWhitelist,
   canUser,
   canViewUsers,
-  exchangeAdminLoginCode,
   admitAdminUser,
-  applyOrLogin,
   listUsers,
   listWhitelist,
-  rejectUser,
   removeFromWhitelist,
 } from "./service.js";
 import { identifyAccount } from "../../shared/error-report.js";
@@ -84,15 +73,6 @@ const userSchema = z.object({
   status: userStatusSchema,
 });
 
-const exchangeBodySchema = z.object({
-  code: z.string(),
-});
-
-const exchangeResponseSchema = z.object({
-  sessionToken: z.string(),
-  user: userSchema,
-});
-
 const roleNameSchema = z.enum(["Owner", "SuperAdmin", "Viewer"]);
 
 const approveBodySchema = z.object({
@@ -115,72 +95,11 @@ const whitelistEntrySchema = z.object({
 
 export const adminRoutes = new OpenAPIHono();
 
-const ADMIN_FAILED_PATH = "/api/v1/admin/login/google/failed";
-
-adminRoutes.get("/login/google", () =>
-  startGoogleLogin({ completePath: ADMIN_COMPLETE_PATH, failedPath: ADMIN_FAILED_PATH, app: "admin" }),
-);
-
-adminRoutes.get("/login/google/failed", (c) => {
-  const error = c.req.query("error");
-  if (isStateError(error)) return c.json({ error: "invalid_oauth_state" }, 400);
-  const redirectUrl = new URL("/auth/callback", env.ADMIN_DASHBOARD_URL);
-  redirectUrl.searchParams.set("error", mapGoogleError(error));
-  return c.redirect(redirectUrl.toString());
-});
-
-adminRoutes.get("/login/google/complete", async (c) => {
-  const session = await takeSocialSession(c.req.raw.headers);
-  if (!session) return c.json({ error: "invalid_oauth_state" }, 400);
-  const redirectUrl = new URL("/auth/callback", env.ADMIN_DASHBOARD_URL);
-  const result = await applyOrLogin({ id: session.playerId, email: session.email });
-  if (result.status === "pending") {
-    redirectUrl.searchParams.set("status", "pending");
-    redirectUrl.searchParams.set("userId", result.userId);
-    return redirectWithCookies(redirectUrl.toString(), session.clearCookies);
-  }
-  const exchangeCode = await createLoginExchangeCode(result.user.id);
-  redirectUrl.searchParams.set("status", "approved");
-  redirectUrl.searchParams.set("code", exchangeCode);
-  return redirectWithCookies(redirectUrl.toString(), session.clearCookies);
-});
-
-const loginExchangeRoute = createRoute({
-  method: "post",
-  path: "/login/exchange",
-  tags: ["admin"],
-  summary:
-    "Exchange a one-time login code (from the OAuth callback redirect) for a session token (ADR-0008)",
-  request: {
-    body: {
-      content: { "application/json": { schema: exchangeBodySchema } },
-    },
-  },
-  responses: {
-    200: {
-      description: "Session issued",
-      content: { "application/json": { schema: exchangeResponseSchema } },
-    },
-    400: {
-      description: "Invalid, already-used, or expired code",
-      content: { "application/json": { schema: errorResponseSchema } },
-    },
-  },
-});
-
-adminRoutes.openapi(loginExchangeRoute, async (c) => {
-  const { code } = c.req.valid("json");
-
-  const session = await exchangeAdminLoginCode(code);
-  if (!session) return c.json({ error: "invalid_exchange_code" }, 400);
-  return c.json(session, 200);
-});
-
 const meRoute = createRoute({
   method: "get",
   path: "/me",
   tags: ["admin"],
-  summary: "Return the approved User behind the bearer token (same shape as login/exchange user)",
+  summary: "Return the approved User behind the bearer token",
   responses: {
     200: { description: "Current User", content: { "application/json": { schema: userSchema } } },
     401: {
@@ -205,61 +124,8 @@ adminRoutes.openapi(meRoute, async (c) => {
   return c.json(user, 200);
 });
 
-const approveRoute = createRoute({
-  method: "post",
-  path: "/users/{id}/approve",
-  tags: ["admin"],
-  summary: "Approve a pending User application and assign a Role (requires admin.users.approve)",
-  request: {
-    params: z.object({ id: z.string().uuid() }),
-    body: {
-      content: { "application/json": { schema: approveBodySchema } },
-    },
-  },
-  responses: {
-    200: {
-      description: "User approved",
-      content: { "application/json": { schema: userSchema } },
-    },
-    401: {
-      description: "Missing or invalid caller access token",
-      content: { "application/json": { schema: errorResponseSchema } },
-    },
-    403: {
-      description: "Caller lacks admin.users.approve",
-      content: { "application/json": { schema: errorResponseSchema } },
-    },
-    404: {
-      description: "Target user not found",
-      content: { "application/json": { schema: errorResponseSchema } },
-    },
-  },
-});
-
-adminRoutes.openapi(approveRoute, async (c) => {
-  const auth = await authenticateAdminCaller(c);
-  if (!auth.ok) return c.json({ error: auth.error }, auth.status);
-
-  if (!(await canApproveUsers(auth.userId))) {
-    return c.json({ error: "forbidden" }, 403);
-  }
-
-  const { id } = c.req.valid("param");
-  const { roleName } = c.req.valid("json");
-
-  try {
-    const user = await approveUser(auth.userId, id, roleName);
-    return c.json(user, 200);
-  } catch (err) {
-    if (err instanceof Error && err.message === "user_not_found") {
-      return c.json({ error: "user_not_found" }, 404);
-    }
-    throw err;
-  }
-});
-
-// User 列表 / 調整 Role / 拒絕申請(ticket #19):列表用新的 admin.users.view(唯讀,Owner/
-// SuperAdmin/Viewer 都有),調整 Role 跟拒絕沿用 admin.users.approve(跟核准是同一種能力)。
+// User 列表 / 調整 Role(ticket #19):列表用新的 admin.users.view(唯讀,Owner/
+// SuperAdmin/Viewer 都有),調整 Role 用 admin.users.approve。
 const listUsersRoute = createRoute({
   method: "get",
   path: "/users",
@@ -341,55 +207,6 @@ adminRoutes.openapi(updateUserRoleRoute, async (c) => {
 
   try {
     const user = await approveUser(auth.userId, id, roleName);
-    return c.json(user, 200);
-  } catch (err) {
-    if (err instanceof Error && err.message === "user_not_found") {
-      return c.json({ error: "user_not_found" }, 404);
-    }
-    throw err;
-  }
-});
-
-const rejectUserRoute = createRoute({
-  method: "post",
-  path: "/users/{id}/reject",
-  tags: ["admin"],
-  summary: "Reject a pending User application (requires admin.users.approve)",
-  request: {
-    params: z.object({ id: z.string().uuid() }),
-  },
-  responses: {
-    200: {
-      description: "Rejected",
-      content: { "application/json": { schema: userSchema } },
-    },
-    401: {
-      description: "Missing or invalid caller access token",
-      content: { "application/json": { schema: errorResponseSchema } },
-    },
-    403: {
-      description: "Caller lacks admin.users.approve",
-      content: { "application/json": { schema: errorResponseSchema } },
-    },
-    404: {
-      description: "Target user not found",
-      content: { "application/json": { schema: errorResponseSchema } },
-    },
-  },
-});
-
-adminRoutes.openapi(rejectUserRoute, async (c) => {
-  const auth = await authenticateAdminCaller(c);
-  if (!auth.ok) return c.json({ error: auth.error }, auth.status);
-
-  if (!(await canApproveUsers(auth.userId))) {
-    return c.json({ error: "forbidden" }, 403);
-  }
-
-  const { id } = c.req.valid("param");
-
-  try {
-    const user = await rejectUser(id);
     return c.json(user, 200);
   } catch (err) {
     if (err instanceof Error && err.message === "user_not_found") {

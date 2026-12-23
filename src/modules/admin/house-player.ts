@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNotNull, notInArray, or } from "drizzle-orm";
 import { players } from "../auth/index.js";
-import { createLoginExchangeCode, issueAdminToken, createVerifiedPlayer, deleteHousePlayerRows } from "../auth/index.js";
+import { issueAdminToken, createVerifiedPlayer, deleteHousePlayerRows } from "../auth/index.js";
 import { db, type DbTransaction } from "../../shared/db.js";
 import { HouseDeleteRejected } from "../../shared/house-delete-rejected.js";
 import {
@@ -14,17 +14,12 @@ import * as repo from "./repository.js";
 import { inviteWhitelist, users } from "./schema.js";
 
 export const HOUSE_USER_EMAIL_DOMAIN = "test.parker.local";
-const LOGIN_CODE_TTL_SECONDS = 60;
-
-const HOUSE_USER_EMAIL = new RegExp(
-  `^house-player-user-[0-9a-f-]{36}@${HOUSE_USER_EMAIL_DOMAIN.replaceAll(".", "\\.")}$`,
-);
 
 export type HouseUserStatus = "pending" | "approved" | "rejected";
 
 export class HouseUserError extends Error {
   constructor(
-    readonly code: "unknown_rule" | "rules_not_allowed" | "user_not_found" | "not_house_player" | "not_approved",
+    readonly code: "unknown_rule" | "rules_not_allowed",
   ) {
     super(code);
   }
@@ -70,17 +65,6 @@ export async function createHouseUser(input: { name?: string; status?: HouseUser
     await db.transaction((tx) => deleteHousePlayerRows(tx, [player.id]));
     throw error;
   }
-}
-
-export async function createHouseUserLoginCode(userId: string) {
-  const user = await repo.findUserById(userId);
-  if (!user) throw new HouseUserError("user_not_found");
-  if (!HOUSE_USER_EMAIL.test(user.email)) throw new HouseUserError("not_house_player");
-  if (!user.roleId) throw new HouseUserError("not_approved");
-
-  const code = await createLoginExchangeCode(user.id);
-  console.info(`[admin] house-player login code issued userId=${user.id}`);
-  return { code, expiresInSeconds: LOGIN_CODE_TTL_SECONDS };
 }
 
 const GENERATED_USER_EMAIL = new RegExp(
