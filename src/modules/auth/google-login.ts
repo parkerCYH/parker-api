@@ -30,12 +30,12 @@ export function isUrlBody(body: unknown): body is { url: string } {
   return typeof body === "object" && body !== null && "url" in body && typeof body.url === "string";
 }
 
-export async function startGoogleLogin(input: { completePath: string; failedPath: string; app: string }): Promise<Response> {
+export async function startGoogleLogin(app: string): Promise<Response> {
   const response = await auth.api.signInSocial({
     body: {
       provider: "google",
-      callbackURL: absolute(input.completePath, { app: input.app }),
-      errorCallbackURL: absolute(input.failedPath, { app: input.app }),
+      callbackURL: absolute(GOOGLE_COMPLETE_PATH, { app }),
+      errorCallbackURL: absolute(GOOGLE_FAILED_PATH, { app }),
     },
     asResponse: true,
   });

@@ -3,8 +3,6 @@ import { resolveAppByName, resolveAppByReferer } from "./app-domains.js";
 import { readBearerToken } from "./bearer-token.js";
 import { createLoginExchangeCode, exchangeLoginCode } from "./login-exchange.js";
 import {
-  GOOGLE_COMPLETE_PATH,
-  GOOGLE_FAILED_PATH,
   isStateError,
   mapGoogleError,
   redirectWithCookies,
@@ -42,7 +40,7 @@ function redirectWithError(redirectUrl: string, code: string): string {
 authRoutes.get("/google", async (c) => {
   const resolved = resolveAppByReferer(c.req.header("referer"));
   if (!resolved) return c.json({ error: "unknown_app_domain" }, 400);
-  return startGoogleLogin({ completePath: GOOGLE_COMPLETE_PATH, failedPath: GOOGLE_FAILED_PATH, app: resolved.app });
+  return startGoogleLogin(resolved.app);
 });
 
 authRoutes.get("/google/failed", (c) => {

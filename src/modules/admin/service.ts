@@ -33,24 +33,21 @@ export function toPublicUser(user: {
   };
 }
 
-async function admit(player: { id: string; email: string }) {
-  const user = await repo.findUserById(player.id);
-  if (user?.roleId) return user;
-
-  const whitelistEntry = await repo.findWhitelistEntryByEmail(player.email);
-  const roleId =
-    whitelistEntry?.roleId ?? (isBootstrapOwnerEmail(player.email) ? await findRoleIdByName("Owner") : undefined);
-  if (!roleId) return undefined;
-
-  const approval = { roleId, approvedBy: whitelistEntry?.createdBy, approvedAt: new Date() };
-  return user ? repo.updateUserRole(player.id, approval) : repo.createUser({ id: player.id, ...approval });
-}
-
 export async function admitAdminUser(playerId: string) {
   const profile = await getPlayerProfile(playerId);
   if (!profile) return undefined;
-  const user = await admit({ id: playerId, email: profile.email });
-  return user ? toPublicUser(user) : undefined;
+
+  const user = await repo.findUserById(playerId);
+  if (user?.roleId) return toPublicUser(user);
+
+  const whitelistEntry = await repo.findWhitelistEntryByEmail(profile.email);
+  const roleId =
+    whitelistEntry?.roleId ?? (isBootstrapOwnerEmail(profile.email) ? await findRoleIdByName("Owner") : undefined);
+  if (!roleId) return undefined;
+
+  const approval = { roleId, approvedBy: whitelistEntry?.createdBy, approvedAt: new Date() };
+  const admitted = user ? await repo.updateUserRole(playerId, approval) : await repo.createUser({ id: playerId, ...approval });
+  return admitted ? toPublicUser(admitted) : undefined;
 }
 
 // ADR-0007:沒有角色名稱特判——一個 Role 能做什麼完全由 rbac.role_rules 裡實際塞了哪些規則
@@ -62,11 +59,11 @@ export async function canUser(userId: string, rule: string): Promise<boolean> {
   return roleHasRule(user.roleId, rule);
 }
 
-export async function canApproveUsers(userId: string): Promise<boolean> {
+export async function canAssignRoles(userId: string): Promise<boolean> {
   return canUser(userId, "admin.users.approve");
 }
 
-export async function approveUser(callerId: string, targetUserId: string, roleName: string) {
+export async function assignUserRole(callerId: string, targetUserId: string, roleName: string) {
   const roleId = await findRoleIdByName(roleName);
   if (!roleId) {
     throw new Error("unknown_role");

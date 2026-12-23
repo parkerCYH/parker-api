@@ -34,7 +34,7 @@ describe("admin routes me and logout", () => {
     await cleanupAdminAfterAll();
   });
 
-  it("GET /me returns the the signed-in user; logout revokes only that session", async () => {
+  it("GET /me returns the signed-in user; logout revokes only that session", async () => {
     const first = await loginAs(OWNER_PROFILE);
     const second = await loginAs(OWNER_PROFILE);
 

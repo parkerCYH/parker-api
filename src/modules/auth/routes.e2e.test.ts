@@ -7,7 +7,8 @@ import {
   stubGoogleFetch,
   type GoogleProfile,
 } from "../../shared/google-login-stub.e2e.helpers.js";
-import { auth, canPlayer, createLoginExchangeCode, grantAccess, verifySessionToken } from "./index.js";
+import { auth, canPlayer, grantAccess, verifySessionToken } from "./index.js";
+import { createLoginExchangeCode } from "./login-exchange.js";
 import {
   deletePlayerRowsById,
   findPlayerRowsByEmail,

@@ -37,10 +37,8 @@ export async function failedOAuthRedirect(query: Record<string, string>): Promis
 
 function isGoogleCompleteUrl(location: string): boolean {
   const target = new URL(location, env.BETTER_AUTH_URL);
-  return [GOOGLE_COMPLETE_PATH].some((path) => {
-    const complete = new URL(path, env.BETTER_AUTH_URL);
-    return target.origin === complete.origin && target.pathname === complete.pathname;
-  });
+  const complete = new URL(GOOGLE_COMPLETE_PATH, env.BETTER_AUTH_URL);
+  return target.origin === complete.origin && target.pathname === complete.pathname;
 }
 
 export async function withoutBrowserSession(response: Response): Promise<Response> {

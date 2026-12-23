@@ -27,8 +27,8 @@ import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import {
   addToWhitelist,
-  approveUser,
-  canApproveUsers,
+  assignUserRole,
+  canAssignRoles,
   canManageWhitelist,
   canUser,
   canViewUsers,
@@ -75,7 +75,7 @@ const userSchema = z.object({
 
 const roleNameSchema = z.enum(["Owner", "SuperAdmin", "Viewer"]);
 
-const approveBodySchema = z.object({
+const roleBodySchema = z.object({
   roleName: roleNameSchema,
 });
 
@@ -169,7 +169,7 @@ const updateUserRoleRoute = createRoute({
   request: {
     params: z.object({ id: z.string().uuid() }),
     body: {
-      content: { "application/json": { schema: approveBodySchema } },
+      content: { "application/json": { schema: roleBodySchema } },
     },
   },
   responses: {
@@ -196,7 +196,7 @@ adminRoutes.openapi(updateUserRoleRoute, async (c) => {
   const auth = await authenticateAdminCaller(c);
   if (!auth.ok) return c.json({ error: auth.error }, auth.status);
 
-  if (!(await canApproveUsers(auth.userId))) {
+  if (!(await canAssignRoles(auth.userId))) {
     return c.json({ error: "forbidden" }, 403);
   }
 
@@ -204,7 +204,7 @@ adminRoutes.openapi(updateUserRoleRoute, async (c) => {
   const { roleName } = c.req.valid("json");
 
   try {
-    const user = await approveUser(auth.userId, id, roleName);
+    const user = await assignUserRole(auth.userId, id, roleName);
     return c.json(user, 200);
   } catch (err) {
     if (err instanceof Error && err.message === "user_not_found") {
