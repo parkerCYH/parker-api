@@ -17,6 +17,7 @@ export {
   mapGoogleError,
   redirectWithCookies,
   startGoogleLogin,
+  ADMIN_COMPLETE_PATH,
   takeSocialSession,
 } from "./google-login.js";
 // 給其他有 Player 路由的 module 用(見 docs/services/auth.md「其他 service 收到 request 時只

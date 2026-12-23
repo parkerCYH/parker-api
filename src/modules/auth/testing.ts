@@ -1,6 +1,6 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, like } from "drizzle-orm";
 import { db } from "../../shared/db.js";
-import { accounts, playerGrants, players, sessions, verifications } from "./schema.js";
+import { accounts, oauthClient, playerGrants, players, sessions, verifications } from "./schema.js";
 
 export async function findPlayerRowById(id: string) {
   const [row] = await db.select().from(players).where(eq(players.id, id));
@@ -58,6 +58,13 @@ export async function findPlayerRowsByName(name: string) {
   return db.select().from(players).where(eq(players.name, name));
 }
 
-export async function expireVerifications() {
-  await db.update(verifications).set({ expiresAt: new Date(Date.now() - 1000) });
+export async function expireVerificationsOfOAuthClient(clientId: string) {
+  await db
+    .update(verifications)
+    .set({ expiresAt: new Date(Date.now() - 1000) })
+    .where(like(verifications.value, `%${clientId}%`));
+}
+
+export async function deleteOAuthClientRows(clientIds: string[]) {
+  if (clientIds.length > 0) await db.delete(oauthClient).where(inArray(oauthClient.clientId, clientIds));
 }

@@ -3,11 +3,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
 import { cookieHeaderFrom, extractState, stubGoogleFetch } from "../../shared/google-login-stub.e2e.helpers.js";
 import { registerOAuthClient, rotateOAuthClientSecret, setOAuthClientRedirectUris } from "./index.js";
-import { deletePlayerRowsById, expireVerifications, findPlayerRowsByEmail } from "./testing.js";
+import {
+  deleteOAuthClientRows,
+  deletePlayerRowsById,
+  expireVerificationsOfOAuthClient,
+  findPlayerRowsByEmail,
+} from "./testing.js";
 
 const REDIRECT_URI = "https://test.cat-care.local/auth/callback";
 const BASE = "/api/v1/auth/better/oauth2";
 const emails: string[] = [];
+const clientIds: string[] = [];
 
 function relative(location: string): string {
   const url = new URL(location, "http://localhost");
@@ -62,8 +68,9 @@ function token(fields: Record<string, string>) {
   });
 }
 
-async function register() {
-  const client = await registerOAuthClient({ name: "test-app", redirectUris: [REDIRECT_URI] });
+async function register(redirectUri = REDIRECT_URI) {
+  const client = await registerOAuthClient({ name: "test-app", redirectUris: [redirectUri] });
+  clientIds.push(client.clientId);
   return { client_id: client.clientId, client_secret: client.clientSecret };
 }
 
@@ -74,6 +81,7 @@ describe("standard login service", () => {
       const rows = await findPlayerRowsByEmail(email);
       await deletePlayerRowsById(rows.map((row) => row.id));
     }
+    await deleteOAuthClientRows(clientIds.splice(0));
   });
 
   it("creates the player and returns the players id, with an opaque token and no refresh token", async () => {
@@ -99,6 +107,14 @@ describe("standard login service", () => {
       name: "OAuth Player",
       picture: "https://example.com/a.png",
     });
+  });
+
+  it("keeps no browser session when the app redirect URI ends with /complete", async () => {
+    const redirectUri = "https://test.cat-care.local/auth/complete";
+    const client = await register(redirectUri);
+    const { callback } = await login(client.client_id, { redirect_uri: redirectUri });
+    expect(locationOf(callback).pathname).toBe("/auth/complete");
+    expect(cookieHeaderFrom(callback)).not.toContain("session_token");
   });
 
   it("never issues a refresh token when the app asks for offline_access", async () => {
@@ -142,7 +158,7 @@ describe("standard login service", () => {
     expect((await token(fields)).status).toBeGreaterThanOrEqual(400);
 
     const third = await login(client.client_id);
-    await expireVerifications();
+    await expireVerificationsOfOAuthClient(client.client_id);
     const expired = await token({ ...client, code: third.code, code_verifier: third.verifier });
     expect(expired.status).toBeGreaterThanOrEqual(400);
   });

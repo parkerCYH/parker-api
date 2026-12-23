@@ -5,6 +5,7 @@ import {
   mapGoogleError,
   redirectWithCookies,
   startGoogleLogin,
+  ADMIN_COMPLETE_PATH,
   takeSocialSession,
   verifySessionToken,
   readBearerToken,
@@ -113,7 +114,6 @@ const whitelistEntrySchema = z.object({
 
 export const adminRoutes = new OpenAPIHono();
 
-const ADMIN_COMPLETE_PATH = "/api/v1/admin/login/google/complete";
 const ADMIN_FAILED_PATH = "/api/v1/admin/login/google/failed";
 
 adminRoutes.get("/login/google", () =>

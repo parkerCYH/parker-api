@@ -2,6 +2,7 @@ import { env } from "../../shared/env.js";
 import { auth } from "./better-auth.js";
 
 export const GOOGLE_COMPLETE_PATH = "/api/v1/auth/google/complete";
+export const ADMIN_COMPLETE_PATH = "/api/v1/admin/login/google/complete";
 export const GOOGLE_FAILED_PATH = "/api/v1/auth/google/failed";
 
 const STATE_ERROR_CODES = new Set([
@@ -26,7 +27,7 @@ function absolute(path: string, params: Record<string, string>): string {
   return url.toString();
 }
 
-function isUrlBody(body: unknown): body is { url: string } {
+export function isUrlBody(body: unknown): body is { url: string } {
   return typeof body === "object" && body !== null && "url" in body && typeof body.url === "string";
 }
 
