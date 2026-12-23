@@ -3,7 +3,7 @@ import { waitUntil } from "@vercel/functions";
 import type { Context } from "hono";
 import { matchedRoutes } from "hono/route";
 import { env } from "./env.js";
-import { exceptionChain } from "./error-scrub.js";
+import { exceptionChain, formatError } from "./error-scrub.js";
 
 const FLUSH_TIMEOUT_MS = 2000;
 
@@ -95,7 +95,7 @@ export function reportStreamErrors(c: Context, stream: ReadableStream<Uint8Array
         if (done) controller.close();
         else controller.enqueue(value);
       } catch (error) {
-        console.error(error);
+        console.error(formatError(error));
         if (error instanceof Error) reportError(c, error, 200);
         controller.error(error);
       }

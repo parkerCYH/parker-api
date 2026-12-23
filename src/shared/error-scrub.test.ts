@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeError, exceptionChain, maskQuoted } from "./error-scrub.js";
+import { describeError, exceptionChain, maskQuoted, formatError } from "./error-scrub.js";
 
 describe("maskQuoted", () => {
   it.each([
@@ -35,5 +35,26 @@ describe("describeError", () => {
     const chain = exceptionChain(error);
     expect(chain).toHaveLength(2);
     expect(JSON.stringify(chain)).not.toContain("SECRET");
+  });
+});
+
+describe("查詢錯誤的參數值", () => {
+  const params = ["SECRET@example.com", "SECRET王小明", "SECRET line1\nSECRET line2", `SECRET 'single' "double"`, 4321987];
+  const error = new Error(`Failed query: insert into "players" ("email", "name") values ($1, $2)\nparams: ${params}`, {
+    cause: Object.assign(new Error("SECRET"), { severity: "ERROR", code: "22021", detail: "SECRET" }),
+  });
+
+  it.each([
+    ["送 Sentry", () => JSON.stringify(exceptionChain(error))],
+    ["印到執行紀錄", () => formatError(error)],
+    ["字串訊息", () => formatError(error.message)],
+    ["非 Error 的物件", () => formatError({ params })],
+  ])("%s不帶出參數值", (_, render) => {
+    const output = render();
+    for (const leak of ["SECRET", "4321987", "params:"]) expect(output).not.toContain(leak);
+  });
+
+  it("保留錯誤代碼", () => {
+    expect(formatError(error)).toContain("code=22021");
   });
 });

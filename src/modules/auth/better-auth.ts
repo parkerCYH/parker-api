@@ -17,6 +17,7 @@ import {
   sessions,
   verifications,
 } from "./schema.js";
+import { logAuthEvent } from "../../shared/error-scrub.js";
 
 const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 const SESSION_UPDATE_AGE_SECONDS = 24 * 60 * 60;
@@ -51,6 +52,7 @@ export const auth = betterAuth({
     env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
       ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } }
       : {},
+  logger: { log: logAuthEvent },
   onAPIError: { errorURL: "/api/v1/auth/google/failed" },
   advanced: { database: { generateId: "uuid" } },
   plugins: [

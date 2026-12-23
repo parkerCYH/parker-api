@@ -20,9 +20,13 @@ function maskSingleQuoted(text: string): string {
   return text.slice(0, start) + MASK + (closing ? text.slice(start + closing.index) : "");
 }
 
+function maskMessage(message: string): string {
+  return maskQuoted(message.replace(/\nparams:[\s\S]*$/, ""));
+}
+
 export function describeError(error: Error): string {
   const { code, severity, table, column, constraint } = error as Error & Record<string, unknown>;
-  if (typeof severity !== "string" || typeof code !== "string") return maskQuoted(error.message);
+  if (typeof severity !== "string" || typeof code !== "string") return maskMessage(error.message);
   return Object.entries({ code, table, column, constraint })
     .filter(([, value]) => typeof value === "string" && value !== "")
     .map(([name, value]) => `${name}=${value}`)
@@ -58,4 +62,26 @@ export function exceptionChain(error: Error) {
     value: describeError(link),
     stacktrace: { frames: stackFrames(link) },
   }));
+}
+
+export function formatError(error: unknown): string {
+  if (typeof error === "string") return maskMessage(error);
+  if (!(error instanceof Error)) return MASK;
+  return exceptionChain(error)
+    .reverse()
+    .map(({ type, value, stacktrace }, depth) =>
+      [
+        `${depth ? "cause: " : ""}${type}: ${value}`,
+        ...stacktrace.frames
+          .slice()
+          .reverse()
+          .map((frame) => `    at ${frame.function} (${frame.filename}:${frame.lineno}:${frame.colno})`),
+      ].join("\n"),
+    )
+    .join("\n");
+}
+
+export function logAuthEvent(level: string, ...values: unknown[]) {
+  const write = level === "error" ? console.error : console.warn;
+  write(values.map(formatError).join("\n"));
 }

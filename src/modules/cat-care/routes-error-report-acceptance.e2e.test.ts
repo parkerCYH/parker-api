@@ -189,7 +189,7 @@ describe("#136 驗收:送出的內容", () => {
 
     expect((await createCatRequest()).status).toBe(500);
 
-    expect((await exactlyOneEvent()).exception!.values.at(-1)!.value).toBe(expected);
+    expect((await exactlyOneEvent()).exception!.values[0]!.value).toBe(expected);
     expect(sentry.requests.join("")).not.toContain(SECRET);
   });
 
@@ -269,7 +269,7 @@ describe("#136 驗收:送出的內容", () => {
     await expect(res.text()).rejects.toThrow();
 
     const event = await exactlyOneEvent();
-    expect(event.exception!.values.at(-1)!.value).toBe("code=22021");
+    expect(event.exception!.values[0]!.value).toBe("code=22021");
     expect(event.tags).toMatchObject({
       status_code: "200",
       route: `${BASE}/cats/{catId}/conversations/{id}/messages`,

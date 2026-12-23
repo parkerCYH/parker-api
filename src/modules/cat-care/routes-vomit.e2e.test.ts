@@ -192,7 +192,7 @@ describe("cat-care vomit records", () => {
     const catId = (await newCat()).split("/")[2]!;
     const playerId = (await verifySessionToken(owner.accessToken))!.playerId;
 
-    await expect(addOneCatRecord("vomit", randomUUID(), playerId)).rejects.toMatchObject({ constraint: "vomit_records_cat_id_cats_id_fk" });
-    await expect(addOneCatRecord("vomit", catId, randomUUID())).rejects.toMatchObject({ constraint: "vomit_records_recorded_by_players_id_fk" });
+    await expect(addOneCatRecord("vomit", randomUUID(), playerId)).rejects.toMatchObject({ cause: { constraint: "vomit_records_cat_id_cats_id_fk" } });
+    await expect(addOneCatRecord("vomit", catId, randomUUID())).rejects.toMatchObject({ cause: { constraint: "vomit_records_recorded_by_players_id_fk" } });
   });
 });
