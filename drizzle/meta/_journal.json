@@ -162,6 +162,13 @@
       "when": 1797958007573,
       "tag": "0022_blue_expediter",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797998488902,
+      "tag": "0023_watery_goliath",
+      "breakpoints": true
     }
   ]
 }

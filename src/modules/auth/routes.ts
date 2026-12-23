@@ -14,6 +14,7 @@ import {
 import { auth, revokeCurrentSession, verifySessionToken } from "./better-auth.js";
 import { getPlayerProfile } from "./service.js";
 import { grantAndCheckAppAccess } from "./house-player.js";
+import { failedOAuthRedirect, startOAuthGoogleLogin, withoutBrowserSession } from "./oauth-login.js";
 import { identifyAccount } from "../../shared/error-report.js";
 
 const errorResponseSchema = z.object({
@@ -66,7 +67,16 @@ authRoutes.get("/google/complete", async (c) => {
   return redirectWithCookies(redirectUrl.toString(), session.clearCookies);
 });
 
-authRoutes.get("/better/callback/google", (c) => auth.handler(c.req.raw));
+authRoutes.get("/better/callback/google", async (c) => withoutBrowserSession(await auth.handler(c.req.raw)));
+
+authRoutes.get("/better/oauth2/authorize", (c) => auth.handler(c.req.raw));
+authRoutes.post("/better/oauth2/token", (c) => auth.handler(c.req.raw));
+authRoutes.get("/better/oauth2/userinfo", (c) => auth.handler(c.req.raw));
+authRoutes.get("/oauth/login", (c) => startOAuthGoogleLogin(c.req.raw));
+authRoutes.get("/oauth/failed", async (c) => {
+  const redirectUrl = await failedOAuthRedirect(c.req.query());
+  return redirectUrl ? c.redirect(redirectUrl) : c.json({ error: "invalid_oauth_state" }, 400);
+});
 
 const exchangeRoute = createRoute({
   method: "post",

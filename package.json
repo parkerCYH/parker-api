@@ -15,9 +15,11 @@
     "verify": "pnpm build && tsc --noEmit -p tsconfig.json && pnpm lint && vitest run src/shared/startup-guard.test.ts src/modules/rbac/known-rules.scan.test.ts src/shared/local-database-guard.test.ts src/shared/module-boundary.scan.test.ts src/shared/test-run-lock.test.ts src/shared/vercel-entry.test.ts src/shared/error-scrub.test.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "db:reset": "tsx --env-file=.env scripts/reset-db.ts"
+    "db:reset": "tsx --env-file=.env scripts/reset-db.ts",
+    "oauth-client": "tsx --env-file=.env scripts/oauth-client.ts"
   },
   "dependencies": {
+    "@better-auth/oauth-provider": "^1.7.31",
     "@hono/node-server": "^1.13.7",
     "@hono/swagger-ui": "^0.6.1",
     "@hono/zod-openapi": "^0.19.10",
@@ -25,7 +27,7 @@
     "@t3-oss/env-core": "^0.13.11",
     "@upstash/redis": "^1.41.1",
     "@vercel/functions": "^3.9.5",
-    "better-auth": "^1.7.30",
+    "better-auth": "^1.7.31",
     "drizzle-orm": "^0.36.4",
     "hono": "^4.6.13",
     "pg": "^8.13.1",

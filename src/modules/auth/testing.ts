@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../../shared/db.js";
-import { accounts, playerGrants, players, sessions } from "./schema.js";
+import { accounts, playerGrants, players, sessions, verifications } from "./schema.js";
 
 export async function findPlayerRowById(id: string) {
   const [row] = await db.select().from(players).where(eq(players.id, id));
@@ -56,4 +56,8 @@ export async function findCredentialPassword(playerId: string) {
 
 export async function findPlayerRowsByName(name: string) {
   return db.select().from(players).where(eq(players.name, name));
+}
+
+export async function expireVerifications() {
+  await db.update(verifications).set({ expiresAt: new Date(Date.now() - 1000) });
 }

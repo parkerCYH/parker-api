@@ -1,14 +1,29 @@
+import { oauthProvider } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { bearer } from "better-auth/plugins";
 import { db } from "../../shared/db.js";
 import { env } from "../../shared/env.js";
-import { accounts, players, sessions, verifications } from "./schema.js";
+import {
+  accounts,
+  oauthAccessToken,
+  oauthClient,
+  oauthClientAssertion,
+  oauthClientResource,
+  oauthConsent,
+  oauthRefreshToken,
+  oauthResource,
+  players,
+  sessions,
+  verifications,
+} from "./schema.js";
 
 const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 const SESSION_UPDATE_AGE_SECONDS = 24 * 60 * 60;
 
 export const AUTH_BASE_PATH = "/api/v1/auth/better";
+export const OAUTH_LOGIN_PATH = "/api/v1/auth/oauth/login";
+const OAUTH_CONSENT_PATH = "/api/v1/auth/oauth/consent";
 
 export const auth = betterAuth({
   baseURL: env.BETTER_AUTH_URL,
@@ -16,7 +31,19 @@ export const auth = betterAuth({
   secret: env.BETTER_AUTH_SECRET,
   database: drizzleAdapter(db, {
     provider: "pg",
-    schema: { user: players, session: sessions, account: accounts, verification: verifications },
+    schema: {
+      user: players,
+      session: sessions,
+      account: accounts,
+      verification: verifications,
+      oauthClient,
+      oauthResource,
+      oauthClientResource,
+      oauthRefreshToken,
+      oauthAccessToken,
+      oauthConsent,
+      oauthClientAssertion,
+    },
   }),
   user: { fields: { image: "avatarUrl" } },
   session: { expiresIn: SESSION_TTL_SECONDS, updateAge: SESSION_UPDATE_AGE_SECONDS },
@@ -26,7 +53,17 @@ export const auth = betterAuth({
       : {},
   onAPIError: { errorURL: "/api/v1/auth/google/failed" },
   advanced: { database: { generateId: "uuid" } },
-  plugins: [bearer()],
+  plugins: [
+    bearer(),
+    oauthProvider({
+      loginPage: OAUTH_LOGIN_PATH,
+      consentPage: OAUTH_CONSENT_PATH,
+      scopes: ["openid", "profile", "email"],
+      grantTypes: ["authorization_code"],
+      disableJwtPlugin: true,
+      silenceWarnings: { oauthAuthServerConfig: true, openidConfig: true },
+    }),
+  ],
 });
 
 export async function verifySessionToken(token: string): Promise<{ playerId: string; sessionId: string } | undefined> {
