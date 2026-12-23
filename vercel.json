@@ -1,4 +1,5 @@
 {
+  "buildCommand": "pnpm build && pnpm db:migrate:deploy",
   "outputDirectory": "dist",
   "functions": {
     "api/index.ts": {

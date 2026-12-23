@@ -88,3 +88,7 @@ API 路徑會照功能嚴格切分,例如 `/api/v1/auth/*`、`/api/v1/cat-care/*
 - [`docs/services/weather.md`](docs/services/weather.md)
 - [`docs/services/bill-split.md`](docs/services/bill-split.md)
 - [`docs/services/admin.md`](docs/services/admin.md) — 管理其他 service 的後台 app
+
+## 正式資料庫 migration
+
+Vercel 部署正式環境時自動跑,不用手動執行。`vercel.json` 的 build 指令先跑 `pnpm build`,過了才跑 `db:migrate:deploy`,任一步失敗就不換版。`VERCEL_ENV` 不是 `production` 時跳過;是 `production` 但沒有 `DATABASE_URL` 時失敗。

@@ -15,6 +15,7 @@
     "verify": "pnpm build && tsc --noEmit -p tsconfig.json && pnpm lint && vitest run src/shared/startup-guard.test.ts src/modules/rbac/known-rules.scan.test.ts src/shared/local-database-guard.test.ts src/shared/module-boundary.scan.test.ts src/shared/test-run-lock.test.ts src/shared/vercel-entry.test.ts src/shared/error-scrub.test.ts src/shared/disabled-apps.test.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "db:migrate:deploy": "tsx scripts/migrate-deploy.ts",
     "db:reset": "tsx --env-file=.env scripts/reset-db.ts",
     "oauth-client": "tsx --env-file=.env scripts/oauth-client.ts"
   },
