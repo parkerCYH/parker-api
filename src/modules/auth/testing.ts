@@ -1,5 +1,6 @@
 import { and, eq, inArray, like } from "drizzle-orm";
 import { db } from "../../shared/db.js";
+import { auth } from "./better-auth.js";
 import { accounts, oauthClient, playerGrants, players, sessions, verifications } from "./schema.js";
 
 export async function findPlayerRowById(id: string) {
@@ -67,4 +68,12 @@ export async function expireVerificationsOfOAuthClient(clientId: string) {
 
 export async function deleteOAuthClientRows(clientIds: string[]) {
   if (clientIds.length > 0) await db.delete(oauthClient).where(inArray(oauthClient.clientId, clientIds));
+}
+
+export function listAuthLibraryEndpoints() {
+  return Object.values(auth.api).flatMap((endpoint) => {
+    const { path, options } = endpoint as { path?: string; options?: { method?: string | string[] } };
+    if (!path || !options?.method) return [];
+    return [options.method].flat().map((method) => ({ method, path }));
+  });
 }
