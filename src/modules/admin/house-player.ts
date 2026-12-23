@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNotNull, notInArray, or } from "drizzle-orm";
 import { players } from "../auth/index.js";
-import { createLoginExchangeCode, createSessionToken, createVerifiedPlayer, deleteHousePlayerRows } from "../auth/index.js";
+import { createLoginExchangeCode, issueAdminToken, createVerifiedPlayer, deleteHousePlayerRows } from "../auth/index.js";
 import { db, type DbTransaction } from "../../shared/db.js";
 import { HouseDeleteRejected } from "../../shared/house-delete-rejected.js";
 import {
@@ -64,7 +64,7 @@ export async function createHouseUser(input: { name?: string; status?: HouseUser
         rules,
       };
     });
-    const sessionToken = status === "approved" ? await createSessionToken(player.id) : undefined;
+    const sessionToken = status === "approved" ? await issueAdminToken(player.id) : undefined;
     return { ...created, sessionToken };
   } catch (error) {
     await db.transaction((tx) => deleteHousePlayerRows(tx, [player.id]));

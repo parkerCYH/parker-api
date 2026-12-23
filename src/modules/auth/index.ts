@@ -28,3 +28,4 @@ export { createLoginExchangeCode, createSessionToken, exchangeLoginCode } from "
 export { loginExchangeCodes, players, sessions } from "./schema.js";
 export { readBearerToken } from "./bearer-token.js";
 export { registerOAuthClient, rotateOAuthClientSecret, setOAuthClientRedirectUris } from "./oauth-clients.js";
+export { issueAdminToken, revokeOAuthAccessToken, verifyAdminToken } from "./admin-token.js";

@@ -173,7 +173,7 @@ describe("House Player User session on creation", () => {
     const res = await post("/api/v1/admin/house-player/login", { email: created.email, password: "x" });
     expect(res.status).toBe(404);
     expect(await findCredentialPassword(created.userId)).toBeNull();
-    expect(await listSessionRowsOfUser(created.userId)).toHaveLength(1);
+    expect(await listSessionRowsOfUser(created.userId)).toHaveLength(0);
   });
 
   it("matches Google login: pending and rejected Users both come back pending", async () => {
@@ -372,6 +372,6 @@ describe("Player and User tokens do not cross", () => {
     expect((await adminGet("/users", user.sessionToken)).status).toBe(200);
 
     expect((await adminGet("/users", player.sessionToken)).status).toBe(403);
-    expect((await playerApi(user.sessionToken)).status).toBe(403);
+    expect((await playerApi(user.sessionToken)).status).toBe(401);
   });
 });

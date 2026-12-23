@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import { and, eq, inArray, like } from "drizzle-orm";
 import { db } from "../../shared/db.js";
 import { auth } from "./better-auth.js";
-import { accounts, oauthClient, playerGrants, players, sessions, verifications } from "./schema.js";
+import { accounts, oauthAccessToken, oauthClient, playerGrants, players, sessions, verifications } from "./schema.js";
 
 export async function findPlayerRowById(id: string) {
   const [row] = await db.select().from(players).where(eq(players.id, id));
@@ -75,5 +76,16 @@ export function listAuthLibraryEndpoints() {
     const { path, options } = endpoint as { path?: string; options?: { method?: string | string[] } };
     if (!path || !options?.method) return [];
     return [options.method].flat().map((method) => ({ method, path }));
+  });
+}
+
+export async function insertAccessToken(input: { token: string; clientId: string; userId: string }) {
+  await db.insert(oauthAccessToken).values({
+    token: createHash("sha256").update(input.token).digest("base64url"),
+    clientId: input.clientId,
+    userId: input.userId,
+    scopes: ["openid"],
+    createdAt: new Date(),
+    expiresAt: new Date(Date.now() + 60_000),
   });
 }

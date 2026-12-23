@@ -50,11 +50,11 @@ export async function createUser(input: {
 
 export async function updateUserRole(
   userId: string,
-  input: { roleId: string; approvedBy: string; approvedAt: Date },
+  input: { roleId: string; approvedBy?: string; approvedAt: Date },
 ) {
   await db
     .update(users)
-    .set({ ...input, updatedAt: new Date() })
+    .set({ ...input, rejectedAt: null, updatedAt: new Date() })
     .where(eq(users.id, userId));
   return findUserById(userId);
 }

@@ -14,6 +14,7 @@ import {
 import { auth, revokeCurrentSession, verifySessionToken } from "./better-auth.js";
 import { getPlayerProfile } from "./service.js";
 import { grantAndCheckAppAccess } from "./house-player.js";
+import { extendAdminTokenLifetime, revokeOAuthAccessToken } from "./admin-token.js";
 import { failedOAuthRedirect, startOAuthGoogleLogin, withoutBrowserSession } from "./oauth-login.js";
 import { identifyAccount } from "../../shared/error-report.js";
 
@@ -70,7 +71,7 @@ authRoutes.get("/google/complete", async (c) => {
 authRoutes.get("/better/callback/google", async (c) => withoutBrowserSession(await auth.handler(c.req.raw)));
 
 authRoutes.get("/better/oauth2/authorize", (c) => auth.handler(c.req.raw));
-authRoutes.post("/better/oauth2/token", (c) => auth.handler(c.req.raw));
+authRoutes.post("/better/oauth2/token", async (c) => extendAdminTokenLifetime(await auth.handler(c.req.raw)));
 authRoutes.get("/better/oauth2/userinfo", (c) => auth.handler(c.req.raw));
 authRoutes.get("/oauth/login", (c) => startOAuthGoogleLogin(c.req.raw));
 authRoutes.get("/oauth/failed", async (c) => {
@@ -126,7 +127,7 @@ const logoutRoute = createRoute({
 
 authRoutes.openapi(logoutRoute, async (c) => {
   const token = readBearerToken(c.req.header("authorization"));
-  if (!token || !(await revokeCurrentSession(token))) return c.json({ error: "unauthorized" }, 401);
+  if (!token || !((await revokeCurrentSession(token)) || (await revokeOAuthAccessToken(token)))) return c.json({ error: "unauthorized" }, 401);
   return c.body(null, 204);
 });
 

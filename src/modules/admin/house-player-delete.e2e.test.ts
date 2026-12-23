@@ -67,6 +67,7 @@ async function approvedUser(): Promise<Created> {
 async function issueLoginCode(userId: string) {
   const res = await post("/api/v1/admin/house-player/login-code", { userId });
   expect(res.status).toBe(200);
+  return ((await res.json()) as { code: string }).code;
 }
 
 async function addWhitelist(createdBy: string, roleId: string) {
@@ -144,6 +145,7 @@ describe("House Player User delete: removal", () => {
   it("removes login data, codes, whitelist and both the dedicated and replaced Roles for related Users", async () => {
     const approver = await approvedUser();
     const approved = await approvedUser();
+    await post("/api/v1/admin/login/exchange", { code: await issueLoginCode(approver.userId) });
     await issueLoginCode(approver.userId);
     const viewer = await findRoleByName("Viewer");
     const replaced = await createRole(`house-player-test-viewer-${randomUUID()}`);

@@ -1,6 +1,6 @@
 import { listRoles, roleHasRule } from "../rbac/index.js";
 import { env } from "../../shared/env.js";
-import { exchangeLoginCode } from "../auth/index.js";
+import { exchangeLoginCode, getPlayerProfile } from "../auth/index.js";
 import * as repo from "./repository.js";
 
 function isBootstrapOwnerEmail(email: string): boolean {
@@ -43,40 +43,35 @@ export type ApplyOrLoginResult =
 //   2. SUPER_ADMIN_EMAILS bootstrap——系統剛啟動、還沒有任何 User 可以核准或維護白名單時的
 //      一次性特判,略過審核直接核准為 Owner(ADR-0007:Owner 才是 SuperAdmin 的規則超集)
 // 兩者都沒命中才落回原本「建立待審核紀錄」的流程。
+async function admit(player: { id: string; email: string }) {
+  const user = await repo.findUserById(player.id);
+  if (user?.roleId) return user;
+
+  const whitelistEntry = await repo.findWhitelistEntryByEmail(player.email);
+  const roleId =
+    whitelistEntry?.roleId ?? (isBootstrapOwnerEmail(player.email) ? await findRoleIdByName("Owner") : undefined);
+  if (!roleId) return undefined;
+
+  const approval = { roleId, approvedBy: whitelistEntry?.createdBy, approvedAt: new Date() };
+  return user ? repo.updateUserRole(player.id, approval) : repo.createUser({ id: player.id, ...approval });
+}
+
 export async function applyOrLogin(player: { id: string; email: string }): Promise<ApplyOrLoginResult> {
-  let user = await repo.findUserById(player.id);
+  const admitted = await admit(player);
+  if (admitted) return { status: "approved", user: toPublicUser(admitted) };
 
-  if (!user) {
-    const whitelistEntry = await repo.findWhitelistEntryByEmail(player.email);
-
-    if (whitelistEntry) {
-      user = await repo.createUser({
-        id: player.id,
-        roleId: whitelistEntry.roleId,
-        approvedBy: whitelistEntry.createdBy,
-        approvedAt: new Date(),
-      });
-    } else {
-      const isBootstrap = isBootstrapOwnerEmail(player.email);
-      const ownerRoleId = isBootstrap ? await findRoleIdByName("Owner") : undefined;
-
-      user = await repo.createUser({
-        id: player.id,
-        roleId: ownerRoleId,
-        approvedAt: ownerRoleId ? new Date() : undefined,
-      });
-    }
-  }
-
+  const user = (await repo.findUserById(player.id)) ?? (await repo.createUser({ id: player.id }));
   if (!user) {
     throw new Error("user_not_found");
   }
+  return { status: "pending", userId: user.id };
+}
 
-  if (!user.roleId) {
-    return { status: "pending", userId: user.id };
-  }
-
-  return { status: "approved", user: toPublicUser(user) };
+export async function admitAdminUser(playerId: string) {
+  const profile = await getPlayerProfile(playerId);
+  if (!profile) return undefined;
+  const user = await admit({ id: playerId, email: profile.email });
+  return user ? toPublicUser(user) : undefined;
 }
 
 // ADR-0007:沒有角色名稱特判——一個 Role 能做什麼完全由 rbac.role_rules 裡實際塞了哪些規則
@@ -155,9 +150,4 @@ export async function exchangeAdminLoginCode(code: string) {
   const user = await repo.findUserById(exchanged.playerId);
   if (!user) return undefined;
   return { sessionToken: exchanged.sessionToken, user: toPublicUser(user) };
-}
-
-export async function getAdminUser(userId: string) {
-  const user = await repo.findUserById(userId);
-  return user ? toPublicUser(user) : undefined;
 }

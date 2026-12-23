@@ -77,7 +77,7 @@ describe("admin routes apply or login", () => {
     expect((await findUserRowById(body.user.id))?.roleId).toBe(ownerRole?.id);
   });
 
-  it("keeps a rejected User pending after their email is added to SUPER_ADMIN_EMAILS", async () => {
+  it("lets a rejected User in after their email is added to SUPER_ADMIN_EMAILS", async () => {
     const owner = await loginOwner();
     const profile = newProfile("rejected");
     const { userId } = (await (await loginAs(profile)).json()) as PendingResponse;
@@ -91,9 +91,10 @@ describe("admin routes apply or login", () => {
 
     const res = await loginAs(profile);
 
-    expect(res.status).toBe(202);
-    expect(await res.json()).toEqual({ status: "pending", userId });
-    expect((await findUserRowById(userId))?.roleId).toBeNull();
+    expect(res.status).toBe(200);
+    const ownerRole = (await listRoles()).find((role) => role.name === "Owner");
+    expect((await findUserRowById(userId))?.roleId).toBe(ownerRole?.id);
+    expect((await findUserRowById(userId))?.rejectedAt).toBeNull();
     expect(await findUserRowsByEmail(profile.email)).toHaveLength(1);
   });
 });

@@ -7,7 +7,8 @@ import {
   startGoogleLogin,
   ADMIN_COMPLETE_PATH,
   takeSocialSession,
-  verifySessionToken,
+  verifyAdminToken,
+  revokeOAuthAccessToken,
   readBearerToken,
 } from "../auth/index.js";
 import {
@@ -40,7 +41,7 @@ import {
   canUser,
   canViewUsers,
   exchangeAdminLoginCode,
-  getAdminUser,
+  admitAdminUser,
   applyOrLogin,
   listUsers,
   listWhitelist,
@@ -65,7 +66,7 @@ async function authenticateAdminCaller(c: Context): Promise<AuthResult> {
     return { ok: false, status: 401, error: "unauthorized" };
   }
 
-  const session = await verifySessionToken(bearerToken);
+  const session = await verifyAdminToken(bearerToken);
   if (!session) {
     return { ok: false, status: 401, error: "unauthorized" };
   }
@@ -196,8 +197,11 @@ const meRoute = createRoute({
 adminRoutes.openapi(meRoute, async (c) => {
   const auth = await authenticateAdminCaller(c);
   if (!auth.ok) return c.json({ error: auth.error }, auth.status);
-  const user = await getAdminUser(auth.userId);
-  if (!user || user.status !== "approved") return c.json({ error: "forbidden" }, 403);
+  const user = await admitAdminUser(auth.userId);
+  if (!user) {
+    await revokeOAuthAccessToken(readBearerToken(c.req.header("authorization"))!);
+    return c.json({ error: "forbidden" }, 403);
+  }
   return c.json(user, 200);
 });
 
