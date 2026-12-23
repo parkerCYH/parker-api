@@ -58,3 +58,17 @@ describe("查詢錯誤的參數值", () => {
     expect(formatError(error)).toContain("code=22021");
   });
 });
+
+describe("包過一層的查詢錯誤", () => {
+  const error = new Error(`Failed query: insert into "players" ("email") values ($1)\nparams: SECRET@example.com`, {
+    cause: Object.assign(new Error("SECRET"), { severity: "ERROR", code: "23505", table: "players", constraint: "players_email_unique" }),
+  });
+
+  it.each([
+    ["送 Sentry", () => JSON.stringify(exceptionChain(error))],
+    ["印到執行紀錄", () => formatError(error)],
+  ])("%s保留代碼、資料表、限制條件名稱", (_, render) => {
+    expect(render()).toContain("code=23505 table=players constraint=players_email_unique");
+    expect(render()).not.toContain("SECRET");
+  });
+});
