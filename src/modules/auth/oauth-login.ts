@@ -1,6 +1,6 @@
 import { env } from "../../shared/env.js";
 import { auth } from "./better-auth.js";
-import { GOOGLE_COMPLETE_PATH, isUrlBody, mapGoogleError, redirectWithCookies } from "./google-login.js";
+import { isUrlBody, mapGoogleError, redirectWithCookies } from "./google-login.js";
 import { findOAuthClient } from "./oauth-clients.js";
 
 export const OAUTH_FAILED_PATH = "/api/v1/auth/oauth/failed";
@@ -35,15 +35,9 @@ export async function failedOAuthRedirect(query: Record<string, string>): Promis
   return url.toString();
 }
 
-function isGoogleCompleteUrl(location: string): boolean {
-  const target = new URL(location, env.BETTER_AUTH_URL);
-  const complete = new URL(GOOGLE_COMPLETE_PATH, env.BETTER_AUTH_URL);
-  return target.origin === complete.origin && target.pathname === complete.pathname;
-}
-
 export async function withoutBrowserSession(response: Response): Promise<Response> {
   const location = response.headers.get("location");
-  if (!location || isGoogleCompleteUrl(location)) return response;
+  if (!location) return response;
   const { sessionToken, sessionData } = (await auth.$context).authCookies;
   const sessionCookieNames = [sessionToken.name, sessionData.name];
   const cookies = response.headers

@@ -11,7 +11,7 @@ const deleteRoute = createRoute({
   method: "post",
   path: "/delete",
   tags: ["auth-house-player"],
-  summary: "Delete House Players with their cats and related data (local and test environments only)",
+  summary: "Delete House Players (local and test environments only)",
   request: { body: { content: { "application/json": { schema: bodySchema } } } },
   responses: {
     200: {

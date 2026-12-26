@@ -23,26 +23,6 @@ export default defineConfig({
       GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID ?? "test-google-client-id",
       GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET ?? "test-google-client-secret",
       ADMIN_DASHBOARD_URL: process.env.ADMIN_DASHBOARD_URL ?? "http://test.admin-dashboard.local",
-      AUTH_APP_DOMAINS:
-        process.env.AUTH_APP_DOMAINS ??
-        JSON.stringify({
-          "test.cat-care.local": {
-            app: "catCare",
-            redirectUrl: "http://test.cat-care.local/login/callback",
-          },
-          "test.weather.local": {
-            app: "weather",
-            redirectUrl: "http://test.weather.local/login/callback",
-          },
-          "test.other-app.local": {
-            app: "otherApp",
-            redirectUrl: "http://test.other-app.local/login/callback",
-          },
-        }),
-      EVE_BASE_URL: process.env.EVE_BASE_URL ?? "http://127.0.0.1:38173",
-      PARKER_TO_EVE_KEY: process.env.PARKER_TO_EVE_KEY ?? "test-parker-to-eve-key",
-      EVE_TO_PARKER_KEY: process.env.EVE_TO_PARKER_KEY ?? "test-eve-to-parker-key",
-      PARKER_API_BASE_URL: process.env.PARKER_API_BASE_URL ?? "http://test.parker-api.local",
       HOUSE_PLAYER_ENABLED: "true",
       VERCEL_ENV: "",
       SENTRY_DSN: "",

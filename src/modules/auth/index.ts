@@ -1,21 +1,10 @@
 export { authRoutes } from "./routes.js";
 export { housePlayerRoutes } from "./house-player-routes.js";
 export { assertDeletableHousePlayers, deleteHousePlayerRows } from "./house-player.js";
-export { listAppOrigins } from "./app-domains.js";
-export {
-  canPlayer,
-  createVerifiedPlayer,
-  getPlayerByEmail,
-  getPlayerProfile,
-  grantAccess,
-  revokeAccess,
-} from "./service.js";
-// 給其他有 Player 路由的 module 用(見 docs/services/auth.md「其他 service 收到 request 時只
-// 驗證簽章跟 exp,不查資料庫」):in-process 呼叫,不是新的 HTTP 往返,一樣不查資料庫。
-export { auth, AUTH_BASE_PATH, revokeCurrentSession, verifySessionToken } from "./better-auth.js";
-export type { AppDomainConfig } from "./app-domains.js";
-export { createSessionToken } from "./login-exchange.js";
+export { auth, AUTH_BASE_PATH, verifySessionToken } from "./better-auth.js";
+export { createSessionToken } from "./session-token.js";
 export { loginExchangeCodes, players, sessions } from "./schema.js";
 export { readBearerToken } from "./bearer-token.js";
 export { registerOAuthClient, rotateOAuthClientSecret, setOAuthClientRedirectUris } from "./oauth-clients.js";
 export { issueAdminToken, revokeOAuthAccessToken, verifyAdminToken } from "./admin-token.js";
+export { createVerifiedPlayer, getPlayerProfile } from "./service.js";

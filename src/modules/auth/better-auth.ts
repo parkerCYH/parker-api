@@ -53,7 +53,7 @@ export const auth = betterAuth({
       ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } }
       : {},
   logger: { log: logAuthEvent },
-  onAPIError: { throw: true, errorURL: "/api/v1/auth/google/failed" },
+  onAPIError: { throw: true, errorURL: "/api/v1/auth/oauth/failed" },
   advanced: { database: { generateId: "uuid" } },
   plugins: [
     bearer(),
@@ -72,11 +72,4 @@ export async function verifySessionToken(token: string): Promise<{ playerId: str
   const result = await auth.api.getSession({ headers: new Headers({ authorization: `Bearer ${token}` }) });
   if (!result) return undefined;
   return { playerId: result.user.id, sessionId: result.session.id };
-}
-
-export async function revokeCurrentSession(token: string): Promise<boolean> {
-  const session = await verifySessionToken(token);
-  if (!session) return false;
-  await auth.api.signOut({ headers: new Headers({ authorization: `Bearer ${token}` }) });
-  return true;
 }

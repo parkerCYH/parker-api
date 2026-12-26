@@ -1,29 +1,11 @@
 import * as repo from "./repository.js";
 
-function toPublicPlayer(player: { id: string; email: string; name: string; avatarUrl: string | null }) {
-  return { id: player.id, email: player.email, name: player.name, avatarUrl: player.avatarUrl };
+export async function createVerifiedPlayer(input: { id?: string; email: string; name: string }) {
+  return repo.createPlayer({ id: input.id, email: input.email, name: input.name, emailVerified: true });
 }
 
-export async function canPlayer(playerId: string, rule: string): Promise<boolean> {
-  return repo.hasGrant(playerId, rule);
-}
-
-export const grantAccess = repo.grantAccess;
-export const revokeAccess = repo.revokeAccess;
 export async function getPlayerProfile(playerId: string) {
   const player = await repo.findPlayerById(playerId);
   if (!player) return undefined;
-  return toPublicPlayer(player);
-}
-
-// 給 cat-care 的邀請功能用(ticket #24):用 email 查既有帳號,找不到就代表對方還沒登入過
-// parker-api,由呼叫端決定怎麼處理(cat-care 是家庭共用工具,不做邀請碼機制)。
-export async function getPlayerByEmail(email: string) {
-  const player = await repo.findPlayerByEmail(email);
-  if (!player) return undefined;
-  return toPublicPlayer(player);
-}
-
-export async function createVerifiedPlayer(input: { id?: string; email: string; name: string }) {
-  return repo.createPlayer({ id: input.id, email: input.email, name: input.name, emailVerified: true });
+  return { id: player.id, email: player.email, name: player.name, avatarUrl: player.avatarUrl };
 }

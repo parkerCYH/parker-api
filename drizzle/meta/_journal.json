@@ -176,6 +176,13 @@
       "when": 1798018990675,
       "tag": "0024_remove_admin_cat_care_view_all",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798277928096,
+      "tag": "0025_drop_app_schemas_from_code",
+      "breakpoints": true
     }
   ]
 }
