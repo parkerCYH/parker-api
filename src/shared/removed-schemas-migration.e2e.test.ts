@@ -21,6 +21,14 @@ async function migrate(selected: string[]) {
   }
 }
 
+async function appTables() {
+  const { rows } = await client.query(
+    `SELECT table_schema || '.' || table_name AS name FROM information_schema.tables
+     WHERE table_schema IN ('cat_care', 'weather') ORDER BY 1`,
+  );
+  return rows.map((row: { name: string }) => row.name);
+}
+
 describe("removing the app schemas from the code", () => {
   beforeAll(async () => {
     await admin.connect();
@@ -44,7 +52,13 @@ describe("removing the app schemas from the code", () => {
     await client.query(`INSERT INTO weather.favorites (player_id, place_id) VALUES ($1, 'kept-place')`, [randomUUID()]);
     await client.query("SET session_replication_role = origin");
 
+    const before = await appTables();
+    expect(before).toContain("cat_care.cats");
+    expect(before).toContain("weather.favorites");
+
     await migrate(tags.slice(removal));
+
+    expect(await appTables()).toEqual(before);
 
     expect((await client.query(`SELECT name FROM cat_care.cats WHERE id = $1`, [catId])).rows).toEqual([
       { name: "Kept Cat" },
