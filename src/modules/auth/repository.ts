@@ -1,6 +1,6 @@
-import { and, eq, gt, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db, type DbTransaction } from "../../shared/db.js";
-import { accounts, loginExchangeCodes, players, playerGrants, sessions } from "./schema.js";
+import { accounts, players, sessions } from "./schema.js";
 
 export async function findPlayerById(id: string) {
   const [player] = await db.select().from(players).where(eq(players.id, id)).limit(1);
@@ -30,49 +30,8 @@ export async function findAccount(providerId: string, accountId: string) {
   return row;
 }
 
-export async function insertLoginExchangeCode(input: { codeHash: string; playerId: string; expiresAt: Date }) {
-  await db
-    .insert(loginExchangeCodes)
-    .values({ codeHash: input.codeHash, userId: input.playerId, expiresAt: input.expiresAt });
-}
-
-export async function consumeLoginExchangeCode(codeHash: string, now: Date) {
-  const [row] = await db
-    .update(loginExchangeCodes)
-    .set({ usedAt: now })
-    .where(
-      and(
-        eq(loginExchangeCodes.codeHash, codeHash),
-        isNull(loginExchangeCodes.usedAt),
-        gt(loginExchangeCodes.expiresAt, now),
-      ),
-    )
-    .returning();
-  return row;
-}
-
 export async function deleteSessionsByPlayerIdsInTx(tx: DbTransaction, ids: string[]): Promise<void> {
   await tx.delete(sessions).where(inArray(sessions.userId, ids));
-}
-
-export async function hasGrant(playerId: string, rule: string): Promise<boolean> {
-  const [row] = await db
-    .select({ id: playerGrants.id })
-    .from(playerGrants)
-    .where(and(eq(playerGrants.playerId, playerId), eq(playerGrants.rule, rule)))
-    .limit(1);
-  return Boolean(row);
-}
-
-export async function grantAccess(playerId: string, rule: string): Promise<void> {
-  await db
-    .insert(playerGrants)
-    .values({ playerId, rule })
-    .onConflictDoNothing({ target: [playerGrants.playerId, playerGrants.rule] });
-}
-
-export async function revokeAccess(playerId: string, rule: string): Promise<void> {
-  await db.delete(playerGrants).where(and(eq(playerGrants.playerId, playerId), eq(playerGrants.rule, rule)));
 }
 
 export async function listPlayersByIdsInTx(tx: DbTransaction, ids: string[]) {
