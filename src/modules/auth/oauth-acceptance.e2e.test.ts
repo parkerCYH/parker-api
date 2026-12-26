@@ -96,11 +96,6 @@ function token(fields: Record<string, string>) {
   });
 }
 
-async function userInfo(accessToken: string) {
-  const response = await request(`${BASE}/userinfo`, { headers: { authorization: `Bearer ${accessToken}` } });
-  return (await response.json()) as { sub: string };
-}
-
 describe("#204 acceptance", () => {
   afterEach(async () => {
     vi.unstubAllGlobals();

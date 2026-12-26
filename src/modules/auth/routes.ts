@@ -3,7 +3,6 @@ import { auth } from "./better-auth.js";
 import { readBearerToken } from "./bearer-token.js";
 import { extendAdminTokenLifetime, revokeOAuthAccessToken } from "./admin-token.js";
 import { failedOAuthRedirect, startOAuthGoogleLogin, withoutBrowserSession } from "./oauth-login.js";
-import { identifyAccount } from "../../shared/error-report.js";
 
 const errorResponseSchema = z.object({
   error: z.string(),
