@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "check-new-comments.mjs");
 const OLD = "// old comment\nexport const a = 1;\n";
@@ -27,13 +27,13 @@ function repo(t) {
     return git("rev-parse", "HEAD");
   };
   git("init", "-q");
-  const run = (base) => {
+  const run = (base, cwd = dir) => {
     const env = { ...process.env };
     delete env.BASE_SHA;
     if (base !== undefined) env.BASE_SHA = base;
-    return spawnSync(process.execPath, [SCRIPT], { cwd: dir, env, encoding: "utf8" });
+    return spawnSync(process.execPath, [SCRIPT], { cwd, env, encoding: "utf8" });
   };
-  return { commit, run, git };
+  return { commit, run, git, dir };
 }
 
 function check(t, path, added) {
@@ -116,6 +116,17 @@ for (const [name, base] of Object.entries({ missing: undefined, zero: "0".repeat
     assert.match(result.stdout, /::warning::.*改用/);
   });
 }
+
+test("fails with the reason on a shallow clone that has no usable base", (t) => {
+  const { commit, run, git, dir } = repo(t);
+  commit({ "a.ts": "export const a = 1;\n" });
+  commit({ "a.ts": "export const a = 2;\n" });
+  const shallow = join(dir, "shallow");
+  git("clone", "-q", "--depth", "1", pathToFileURL(dir).href, shallow);
+  const result = run("f".repeat(40), shallow);
+  assert.notEqual(result.status, 0, result.stdout);
+  assert.match(result.stderr, /shallow clone,沒有可比較的起點/);
+});
 
 test("checks every line when there is no earlier commit", (t) => {
   const { commit, run } = repo(t);
