@@ -3,7 +3,7 @@ import { waitUntil } from "@vercel/functions";
 import type { Context } from "hono";
 import { matchedRoutes } from "hono/route";
 import { env } from "./env.js";
-import { describeError, exceptionChain, formatError, MASK } from "./error-scrub.js";
+import { exceptionChain } from "./error-scrub.js";
 
 const FLUSH_TIMEOUT_MS = 2000;
 
@@ -73,23 +73,4 @@ function send(c: Context, status: number, event: Sentry.Event, tags: Record<stri
 
 export function reportError(c: Context, error: Error, status: number) {
   send(c, status, { exception: { values: exceptionChain(error) } });
-}
-
-export function reportStreamErrors(c: Context, stream: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
-  const reader = stream.getReader();
-
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        const { done, value } = await reader.read();
-        if (done) controller.close();
-        else controller.enqueue(value);
-      } catch (error) {
-        console.error(formatError(error));
-        if (error instanceof Error) reportError(c, error, 200);
-        controller.error(new Error(error instanceof Error ? describeError(error) : MASK));
-      }
-    },
-    cancel: (reason) => reader.cancel(reason),
-  });
 }

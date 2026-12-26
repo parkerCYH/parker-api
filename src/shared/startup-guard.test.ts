@@ -80,61 +80,61 @@ afterEach(() => {
 });
 
 describe.each(entries)("%s", (_name, load) => {
-    describe("House Player enabled", () => {
-      it.each(refusedUrls)(
-        "refuses to start on %s, without leaking credentials",
-        async (_label, databaseUrl) => {
-          configure({ databaseUrl });
-          let failure: unknown;
-          try {
-            await load();
-          } catch (error) {
-            failure = error;
-          }
-          expect(failure).toBeInstanceOf(Error);
-          const text = [String((failure as Error).message), ...logged].join(
-            "\n",
-          );
-          expect(text).toContain("Refusing");
-          expect(text).not.toContain(SECRET_USER);
-          expect(text).not.toContain(SECRET_PASSWORD);
-          expect(serve).not.toHaveBeenCalled();
-        },
-      );
-
-      it("refuses to start in preview", async () => {
-        configure({
-          databaseUrl: refusedUrls[0]![1],
-          vercelEnv: "preview",
-          nodeEnv: "production",
-        });
-        await expect(load()).rejects.toThrow();
+  describe("House Player enabled", () => {
+    it.each(refusedUrls)(
+      "refuses to start on %s, without leaking credentials",
+      async (_label, databaseUrl) => {
+        configure({ databaseUrl });
+        let failure: unknown;
+        try {
+          await load();
+        } catch (error) {
+          failure = error;
+        }
+        expect(failure).toBeInstanceOf(Error);
+        const text = [String((failure as Error).message), ...logged].join(
+          "\n",
+        );
+        expect(text).toContain("Refusing");
+        expect(text).not.toContain(SECRET_USER);
+        expect(text).not.toContain(SECRET_PASSWORD);
         expect(serve).not.toHaveBeenCalled();
-      });
+      },
+    );
 
-      it("starts on the local parker_api database", async () => {
-        configure({ databaseUrl: LOCAL_URL });
+    it("refuses to start in preview", async () => {
+      configure({
+        databaseUrl: refusedUrls[0]![1],
+        vercelEnv: "preview",
+        nodeEnv: "production",
+      });
+      await expect(load()).rejects.toThrow();
+      expect(serve).not.toHaveBeenCalled();
+    });
+
+    it("starts on the local parker_api database", async () => {
+      configure({ databaseUrl: LOCAL_URL });
+      await load();
+      expect(process.exit).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("House Player not enabled", () => {
+    const remote = refusedUrls[0]![1];
+
+    it.each([
+      ["flag off", { houseFlag: "" }],
+      ["VERCEL_ENV=production", { vercelEnv: "production" }],
+      ["NODE_ENV=production outside preview", { nodeEnv: "production" }],
+    ])(
+      "loads on a remote database without checking: %s",
+      async (_label, overrides) => {
+        configure({ databaseUrl: remote, ...overrides });
         await load();
         expect(process.exit).not.toHaveBeenCalled();
-      });
-    });
-
-    describe("House Player not enabled", () => {
-      const remote = refusedUrls[0]![1];
-
-      it.each([
-        ["flag off", { houseFlag: "" }],
-        ["VERCEL_ENV=production", { vercelEnv: "production" }],
-        ["NODE_ENV=production outside preview", { nodeEnv: "production" }],
-      ])(
-        "loads on a remote database without checking: %s",
-        async (_label, overrides) => {
-          configure({ databaseUrl: remote, ...overrides });
-          await load();
-          expect(process.exit).not.toHaveBeenCalled();
-        },
-      );
-    });
+      },
+    );
+  });
 });
 
 describe("src/index.ts serve", () => {
