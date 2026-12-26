@@ -3,7 +3,7 @@ import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../app.js";
 import { env } from "./env.js";
-import { OWNER_PROFILE, cleanupAdminAfterAll, loginAs, type ApprovedResponse } from "../modules/admin/routes.e2e.helpers.js";
+import { OWNER_PROFILE, cleanupAdminAfterAll, loginAs, type ApprovedResponse } from "../modules/admin/testing.js";
 import { failNextRequestRecord } from "../modules/usage-log/testing.js";
 
 const sentry = await vi.hoisted(async () => {
