@@ -167,9 +167,11 @@ describe("#204 acceptance", () => {
     expect(await refresh.json()).not.toHaveProperty("access_token");
   });
 
-  it("serves only authorize, token and userinfo out of every OAuth endpoint the library defines", async () => {
-    const endpoints = listAuthLibraryEndpoints().filter((e) => /oauth2|register|client|consent/.test(e.path));
-    expect(endpoints.map((e) => e.path)).toContain("/oauth2/register");
+  it("serves only the Google callback, authorize, token and userinfo out of every endpoint the library defines", async () => {
+    const endpoints = listAuthLibraryEndpoints();
+    expect(endpoints.map((e) => e.path)).toEqual(
+      expect.arrayContaining(["/oauth2/register", "/sign-up/email", "/change-password", "/sign-in/email"]),
+    );
 
     const served: string[] = [];
     for (const { method, path } of endpoints) {

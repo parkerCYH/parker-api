@@ -218,6 +218,25 @@ describe("standard login service", () => {
     expect(res.status).toBe(400);
   });
 
+  it("returns 400 when Google calls back with a forged state", async () => {
+    const client = await register();
+    const { response } = await authorize(client.client_id);
+    const { start } = await startGoogle(response);
+    const callback = await app.request("/api/v1/auth/better/callback/google?code=fake&state=forged-state", {
+      headers: { cookie: cookieHeaderFrom(start) },
+    });
+    const final = await app.request(relative(callback.headers.get("location") ?? ""));
+    expect(final.status).toBe(400);
+    expect(final.headers.get("location")).toBeNull();
+  });
+
+  it.each([
+    ["no token", {}],
+    ["an unknown token", { authorization: "Bearer unknown-token" }],
+  ] as Array<[string, Record<string, string>]>)("rejects logout with %s", async (_label, headers) => {
+    expect((await app.request("/api/v1/auth/logout", { method: "POST", headers })).status).toBe(401);
+  });
+
   it("exposes no registration endpoint", async () => {
     for (const path of ["register", "create-client"]) {
       expect((await app.request(`${BASE}/${path}`, { method: "POST" })).status).toBe(404);

@@ -1,8 +1,7 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
 import { evaluateHousePlayerGate } from "../../shared/house-player-gate.js";
-import { verifySessionToken } from "./index.js";
-import { deletePlayerRowsById, findCredentialPassword, findPlayerRowsByName, listSessionIdsOfPlayers } from "./testing.js";
+import { deletePlayerRowsById, findCredentialPassword, findPlayerRowsByName, listSessionIdsOfPlayers, verifySessionToken } from "./testing.js";
 
 const createdPlayerIds = new Set<string>();
 

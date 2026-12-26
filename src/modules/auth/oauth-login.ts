@@ -1,9 +1,22 @@
 import { env } from "../../shared/env.js";
 import { auth } from "./better-auth.js";
-import { isUrlBody, mapGoogleError, redirectWithCookies } from "./google-login.js";
 import { findOAuthClient } from "./oauth-clients.js";
 
 export const OAUTH_FAILED_PATH = "/api/v1/auth/oauth/failed";
+
+function mapGoogleError(error: string | undefined): "access_denied" | "google_auth_failed" {
+  return error === "access_denied" ? "access_denied" : "google_auth_failed";
+}
+
+function isUrlBody(body: unknown): body is { url: string } {
+  return typeof body === "object" && body !== null && "url" in body && typeof body.url === "string";
+}
+
+function redirectWithCookies(location: string, cookies: string[] = []): Response {
+  const headers = new Headers({ location });
+  for (const cookie of cookies) headers.append("set-cookie", cookie);
+  return new Response(null, { status: 302, headers });
+}
 
 export async function startOAuthGoogleLogin(request: Request): Promise<Response> {
   const query = new URL(request.url).searchParams;

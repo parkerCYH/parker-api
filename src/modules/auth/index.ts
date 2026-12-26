@@ -1,7 +1,7 @@
 export { authRoutes } from "./routes.js";
 export { housePlayerRoutes } from "./house-player-routes.js";
 export { assertDeletableHousePlayers, deleteHousePlayerRows } from "./house-player.js";
-export { auth, AUTH_BASE_PATH, verifySessionToken } from "./better-auth.js";
+export { auth, AUTH_BASE_PATH } from "./better-auth.js";
 export { createSessionToken } from "./session-token.js";
 export { loginExchangeCodes, players, sessions } from "./schema.js";
 export { readBearerToken } from "./bearer-token.js";

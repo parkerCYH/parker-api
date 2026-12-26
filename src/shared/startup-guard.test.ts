@@ -19,7 +19,6 @@ interface Setup {
   houseFlag?: string;
   vercelEnv?: string;
   nodeEnv?: string;
-  doubleFlag?: string;
 }
 
 function configure({
@@ -27,9 +26,7 @@ function configure({
   houseFlag = "true",
   vercelEnv = "",
   nodeEnv = "test",
-  doubleFlag = "",
 }: Setup) {
-  vi.stubEnv("EVE_DOUBLE_ENABLED", doubleFlag);
   vi.stubEnv("DATABASE_URL", databaseUrl);
   vi.stubEnv("HOUSE_PLAYER_ENABLED", houseFlag);
   vi.stubEnv("VERCEL_ENV", vercelEnv);
@@ -82,18 +79,12 @@ afterEach(() => {
   vi.resetModules();
 });
 
-const doubleModes = [
-  ["eve double on", "true"],
-  ["eve double off", ""],
-] as const;
-
 describe.each(entries)("%s", (_name, load) => {
-  describe.each(doubleModes)("%s", (_mode, doubleFlag) => {
     describe("House Player enabled", () => {
       it.each(refusedUrls)(
         "refuses to start on %s, without leaking credentials",
         async (_label, databaseUrl) => {
-          configure({ databaseUrl, doubleFlag });
+          configure({ databaseUrl });
           let failure: unknown;
           try {
             await load();
@@ -116,14 +107,13 @@ describe.each(entries)("%s", (_name, load) => {
           databaseUrl: refusedUrls[0]![1],
           vercelEnv: "preview",
           nodeEnv: "production",
-          doubleFlag,
         });
         await expect(load()).rejects.toThrow();
         expect(serve).not.toHaveBeenCalled();
       });
 
       it("starts on the local parker_api database", async () => {
-        configure({ databaseUrl: LOCAL_URL, doubleFlag });
+        configure({ databaseUrl: LOCAL_URL });
         await load();
         expect(process.exit).not.toHaveBeenCalled();
       });
@@ -139,30 +129,29 @@ describe.each(entries)("%s", (_name, load) => {
       ])(
         "loads on a remote database without checking: %s",
         async (_label, overrides) => {
-          configure({ databaseUrl: remote, doubleFlag, ...overrides });
+          configure({ databaseUrl: remote, ...overrides });
           await load();
           expect(process.exit).not.toHaveBeenCalled();
         },
       );
     });
-  });
 });
 
-describe.each(doubleModes)("src/index.ts serve, %s", (_mode, doubleFlag) => {
+describe("src/index.ts serve", () => {
   it("does not open the port when refused", async () => {
-    configure({ databaseUrl: refusedUrls[0]![1], doubleFlag });
+    configure({ databaseUrl: refusedUrls[0]![1] });
     await expect(startNodeEntry()).rejects.toThrow("process.exit(1)");
     expect(serve).not.toHaveBeenCalled();
   });
 
   it("opens the port on the local parker_api database", async () => {
-    configure({ databaseUrl: LOCAL_URL, doubleFlag });
+    configure({ databaseUrl: LOCAL_URL });
     await startNodeEntry();
     expect(serve).toHaveBeenCalledTimes(1);
   });
 
   it("opens the port without checking when House Player is off", async () => {
-    configure({ databaseUrl: refusedUrls[0]![1], houseFlag: "", doubleFlag });
+    configure({ databaseUrl: refusedUrls[0]![1], houseFlag: "" });
     await startNodeEntry();
     expect(serve).toHaveBeenCalledTimes(1);
   });

@@ -67,9 +67,3 @@ export const auth = betterAuth({
     }),
   ],
 });
-
-export async function verifySessionToken(token: string): Promise<{ playerId: string; sessionId: string } | undefined> {
-  const result = await auth.api.getSession({ headers: new Headers({ authorization: `Bearer ${token}` }) });
-  if (!result) return undefined;
-  return { playerId: result.user.id, sessionId: result.session.id };
-}

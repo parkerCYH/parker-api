@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
-import { verifySessionToken } from "../auth/index.js";
 import { deleteRole, findRoleByName, KNOWN_RULES, listRulesForRole } from "../rbac/index.js";
-import { deletePlayerRowsById, findCredentialPassword, findPlayerRowsByEmail } from "../auth/testing.js";
+import { deletePlayerRowsById, findCredentialPassword, findPlayerRowsByEmail, verifySessionToken } from "../auth/testing.js";
 import {
   cleanupHouseUserRows,
   failNextUserInsertInTransaction,

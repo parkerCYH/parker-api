@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import app from "../../app.js";
-import { verifySessionToken } from "../auth/index.js";
-import { deletePlayerRowsById } from "../auth/testing.js";
+import { deletePlayerRowsById, verifySessionToken } from "../auth/testing.js";
 import { deleteRole } from "../rbac/index.js";
 import { cleanupHouseUserRows } from "./testing.js";
 

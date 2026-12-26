@@ -44,8 +44,12 @@ describe("startup without the removed settings", () => {
       "EVE_BASE_URL",
       "PARKER_TO_EVE_KEY",
       "EVE_TO_PARKER_KEY",
-      "UPSTASH_REDIS_REST_URL",
-      "UPSTASH_REDIS_REST_TOKEN",
+      "KV_REST_API_URL",
+      "KV_REST_API_TOKEN",
+      "DISABLED_APPS",
+      "EVE_DOUBLE_ENABLED",
+      "OPEN_METEO_URL",
+      "PARKER_API_BASE_URL",
     ]) {
       vi.stubEnv(key, "");
     }
