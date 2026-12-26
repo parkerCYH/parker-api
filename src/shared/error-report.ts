@@ -7,8 +7,6 @@ import { describeError, exceptionChain, formatError, MASK } from "./error-scrub.
 
 const FLUSH_TIMEOUT_MS = 2000;
 
-export type EveFeature = "bloodwork_recognition" | "health_advice" | "cat_care_chat" | "weather_summary";
-
 declare module "hono" {
   interface ContextVariableMap {
     accountId: string | undefined;
@@ -75,14 +73,6 @@ function send(c: Context, status: number, event: Sentry.Event, tags: Record<stri
 
 export function reportError(c: Context, error: Error, status: number) {
   send(c, status, { exception: { values: exceptionChain(error) } });
-}
-
-export function respondEveUnreachable(c: Context, feature: EveFeature, eveStatus: number) {
-  const status = 502;
-  const failure = eveStatus === 0 ? "unreachable" : "error_response";
-  const message = `eve ${failure}: ${feature}`;
-  send(c, status, { message }, { feature, eve_failure: failure, eve_status: String(eveStatus) });
-  return c.json({ error: "eve_unreachable" as const }, status);
 }
 
 export function reportStreamErrors(c: Context, stream: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {

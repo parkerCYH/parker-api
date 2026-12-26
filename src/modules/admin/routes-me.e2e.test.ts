@@ -4,7 +4,6 @@ import { env } from "../../shared/env.js";
 import {
   OWNER_PROFILE,
   loginAs,
-  loginPlayerWithCatCareAccess,
   cleanupAdminAfterEach,
   cleanupAdminAfterAll,
 } from "./routes.e2e.helpers.js";
@@ -51,11 +50,5 @@ describe("admin routes me and logout", () => {
   it("GET /me returns 401 without or with an invalid token", async () => {
     expect((await app.request("/api/v1/admin/me")).status).toBe(401);
     expect((await app.request("/api/v1/admin/me", { headers: bearer("not-a-token") })).status).toBe(401);
-  });
-
-  it("GET /me returns 401 for a cat-care token from the old login", async () => {
-    const player = await loginPlayerWithCatCareAccess();
-    const res = await app.request("/api/v1/admin/me", { headers: bearer(player.accessToken) });
-    expect(res.status).toBe(401);
   });
 });

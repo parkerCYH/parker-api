@@ -6,35 +6,9 @@
 
 ## 🎯 專案核心架構
 
-`parker-api` 走的是模組化單體 (Modular Monolith) 的路線。雖然所有服務都寫在同一個專案裡、跑在同一個 Docker 容器裡,但程式碼跟資料庫結構都盡量保持解耦,彼此不會黏在一起。
+`parker-api` 是登入服務加後台 API。用 Hono 跑在 Node.js 上,輸入用 Zod 驗證,資料庫用 Drizzle ORM 接 PostgreSQL。
 
-### 後端框架選擇
-
-框架選用 Hono,並且用傳統 Node.js 的方式跑,而不是 Edge Function。這樣可以完全避開 Edge Function 冷啟動的問題,讓伺服器穩穩地跑在本地 Docker 環境裡,回應速度也比較有保障。
-
-### 資料驗證與安全防線
-
-API 最前面一定會先過 Zod 這一關。不管是前端(React、Next.js、Flutter 等等)傳過來的網址參數還是 JSON 資料,都要先通過 Zod 的型別檢查。這樣髒資料在進到商業邏輯之前就會被擋下來,不會汙染後面的流程。
-
-### 資料庫映射
-
-資料庫這邊用 Drizzle ORM,負責串接 TypeScript 跟 PostgreSQL。因為 Drizzle 的 Schema 是純 TypeScript 寫的,可以直接跟 Zod 搭配使用,而且底層本來就會強制用「參數化查詢 (Parameterized Queries)」,從根本上避免 SQL Injection 的問題。
-
----
-
-## 🗄️ 資料庫模組化設計
-
-為了讓五個不同的專案可以塞進同一個資料庫裡又不互相打架,這邊用了 PostgreSQL 的多 Schema(命名空間)機制,把每個專案的資料表在實體上分開。
-
-### 命名空間規劃
-
-資料庫會切成五個 Schema:`auth`、`cat_care`、`fit_track`、`rent_sniper`、`weather`。除了 `auth` 之外,其他四個 Schema 平常互不干涉,維持乾淨。
-
-### 共用帳號機制
-
-`auth` 裡的 `users` 表是整個架構的核心。使用者註冊之後拿到的 user ID,就是全域通用的憑證。其他專案(像 `cat-care` 的貓咪資料表、`weather` 的通知設定表)在設計資料表的時候,都會用跨 Schema 外鍵指回 `auth.users` 的 ID。這樣就能做到「一組帳號,通吃好幾個 Side Project」。
-
-(補充:`fit-track` 比較特別,因為會開放給朋友使用,帳號系統是完全獨立的,細節請看 [`docs/services/fit-track.md`](docs/services/fit-track.md)。)
+各 app 走標準的 OAuth 登入(`/api/v1/auth/better/oauth2/*`),業務資料放在各 app 自己的後端。
 
 ---
 
@@ -58,7 +32,7 @@ Hono 的入口會掛一個全域的錯誤攔截器。只要 Drizzle 或資料庫
 
 ### 模組化路由
 
-API 路徑會照功能嚴格切分,例如 `/api/v1/auth/*`、`/api/v1/cat-care/*`。這樣開發不同專案的時候,要打哪個服務一目了然,彼此不會互相干擾。
+API 只有登入服務 `/api/v1/auth/*` 與後台 `/api/v1/admin/*`。
 
 ### 路由 + 驗證 + 文件三合一
 
@@ -71,10 +45,6 @@ API 路徑會照功能嚴格切分,例如 `/api/v1/auth/*`、`/api/v1/cat-care/*
 本地開發一律用 `pnpm dev` 啟動——`dev` script 已內建 `tsx watch --env-file=.env`,會在進程啟動前把
 `.env` 灌進 `process.env`,`src/shared/env.ts` 再統一驗證、提供型別安全的存取。
 
-**不要**用 `set -a; source .env; set +a` 之類方式手動匯出環境變數。`AUTH_APP_DOMAINS` 的值是內含
-雙引號的 JSON 字串,這種手動 source 的方式會被 shell 的引號解析吃掉,得到一串不合法的 JSON,
-反而比完全沒設定環境變數更難排查。
-
 ---
 
 ## 📚 各服務詳細規劃
@@ -82,10 +52,8 @@ API 路徑會照功能嚴格切分,例如 `/api/v1/auth/*`、`/api/v1/cat-care/*
 各 Side Project 的目的跟功能規劃,整理在 `docs/services` 資料夾裡,另外還有一個管理這些服務的 Admin Dashboard:
 
 - [`docs/services/auth.md`](docs/services/auth.md)
-- [`docs/services/cat-care.md`](docs/services/cat-care.md)
 - [`docs/services/fit-track.md`](docs/services/fit-track.md)
 - [`docs/services/rent-sniper.md`](docs/services/rent-sniper.md)
-- [`docs/services/weather.md`](docs/services/weather.md)
 - [`docs/services/bill-split.md`](docs/services/bill-split.md)
 - [`docs/services/admin.md`](docs/services/admin.md) — 管理其他 service 的後台 app
 

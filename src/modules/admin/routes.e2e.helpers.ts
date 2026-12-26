@@ -1,9 +1,8 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import app from "../../app.js";
-import { cookieHeaderFrom, extractState, runGoogleLogin, stubGoogleFetch as stubGoogleFetchWith } from "../../shared/google-login-stub.e2e.helpers.js";
-import { registerOAuthClient, verifySessionToken } from "../auth/index.js";
+import { cookieHeaderFrom, extractState, stubGoogleFetch as stubGoogleFetchWith } from "../../shared/google-login-stub.e2e.helpers.js";
+import { registerOAuthClient } from "../auth/index.js";
 import { deleteOAuthClientRows, deletePlayerRowsById, findPlayerRowsByEmail } from "../auth/testing.js";
-import { cleanupCatCareRows } from "../cat-care/testing.js";
 import { deleteRole } from "../rbac/index.js";
 import { cleanupHouseUserRows, findUserRowsByEmail } from "./testing.js";
 
@@ -26,12 +25,7 @@ let currentProfile = OWNER_PROFILE;
 const SHARED_EMAILS = new Set([OWNER_PROFILE.email, APPLICANT_PROFILE.email]);
 const createdEmails = new Set<string>();
 const createdPlayerIds = new Set<string>();
-const createdCatIds = new Set<string>();
 const createdRoleIds = new Set<string>();
-
-export function trackCatId(id: string) {
-  createdCatIds.add(id);
-}
 
 export function trackRoleId(id: string) {
   createdRoleIds.add(id);
@@ -43,14 +37,11 @@ async function deleteTrackedData(emails: string[]) {
     for (const row of await findUserRowsByEmail(email)) userIds.push(row.id);
     for (const row of await findPlayerRowsByEmail(email)) createdPlayerIds.add(row.id);
   }
-  const catIds = [...createdCatIds];
   const playerIds = [...createdPlayerIds];
   const roleIds = [...createdRoleIds];
-  createdCatIds.clear();
   createdPlayerIds.clear();
   createdRoleIds.clear();
   for (const email of emails) createdEmails.delete(email);
-  await cleanupCatCareRows({ catIds, playerIds });
   await deletePlayerRowsById(playerIds);
   await cleanupHouseUserRows({ emails, userIds });
   for (const roleId of roleIds) await deleteRole(roleId);
@@ -147,40 +138,4 @@ export async function loginWithRole(profile: typeof OWNER_PROFILE, roleName: str
   });
   if (!invited.ok) throw new Error(`whitelist invite failed with ${invited.status}`);
   return loginAs(profile);
-}
-export const CAT_CARE_REFERER = "http://test.cat-care.local/login";
-
-export const WEATHER_REFERER = "http://test.weather.local/login";
-
-export async function loginPlayerWithCatCareAccess() {
-  return loginPlayerFrom(CAT_CARE_REFERER);
-}
-
-export async function loginPlayerFrom(referer: string) {
-  const playerProfile = {
-    sub: `google-player-${randomUUID()}`,
-    email: `player-${randomUUID()}@example.com`,
-    name: "Legacy Login Player",
-    picture: "https://example.com/avatar.png",
-  };
-
-  currentProfile = playerProfile;
-  stubGoogleFetch();
-
-  const result = await runGoogleLogin((path, init) => app.request(path, init), {
-    startPath: "/api/v1/auth/google",
-    referer,
-  });
-  const target = new URL(result.complete?.headers.get("location") ?? "");
-  const exchange = await app.request("/api/v1/auth/exchange", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ code: target.searchParams.get("code") ?? "" }),
-  });
-  const { sessionToken: accessToken } = (await exchange.json()) as { sessionToken: string };
-  const session = await verifySessionToken(accessToken);
-  const playerId = session?.playerId ?? "";
-  createdPlayerIds.add(playerId);
-
-  return { playerId, accessToken, profile: playerProfile };
 }

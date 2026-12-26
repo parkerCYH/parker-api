@@ -41,9 +41,4 @@ describe("後台的標準登入 token", () => {
     await insertAccessToken({ token, clientId: other.clientId, userId: user.userId });
     expect((await call("/api/v1/admin/me", token)).status).toBe(401);
   });
-
-  it("後台 token 不能拿去當 Player 的登入", async () => {
-    const user = await newHouseUser();
-    expect((await call("/api/v1/auth/me", user.sessionToken!)).status).toBe(401);
-  });
 });

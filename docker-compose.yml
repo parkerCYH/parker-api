@@ -30,7 +30,6 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       ADMIN_DASHBOARD_URL: ${ADMIN_DASHBOARD_URL:-http://localhost:3000}
       SUPER_ADMIN_EMAILS: ${SUPER_ADMIN_EMAILS:-}
-      AUTH_APP_DOMAINS: ${AUTH_APP_DOMAINS:-}
     depends_on:
       postgres:
         condition: service_healthy

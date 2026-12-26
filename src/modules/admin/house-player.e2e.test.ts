@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
+import { verifySessionToken } from "../auth/index.js";
 import { deleteRole, findRoleByName, KNOWN_RULES, listRulesForRole } from "../rbac/index.js";
 import { deletePlayerRowsById, findCredentialPassword, findPlayerRowsByEmail } from "../auth/testing.js";
-import { cleanupCatCareRows, findCatIdsOfPlayers } from "../cat-care/testing.js";
 import {
   cleanupHouseUserRows,
   failNextUserInsertInTransaction,
@@ -39,8 +39,6 @@ afterAll(async () => {
   for (const email of createdPlayerEmails) {
     for (const row of await findPlayerRowsByEmail(email)) playerIds.push(row.id);
   }
-  const catIds = await findCatIdsOfPlayers(playerIds);
-  await cleanupCatCareRows({ catIds, playerIds });
   await deletePlayerRowsById(playerIds);
   await cleanupHouseUserRows({ emails: [...createdUserEmails], userIds: [...userIds] });
   for (const name of createdRoleNames) {
@@ -265,7 +263,7 @@ describe("responses and logs", () => {
 
 describe("Player and User tokens do not cross", () => {
   async function createPlayerSession() {
-    const res = await post("/api/v1/auth/house-player", { app: "catCare" });
+    const res = await post("/api/v1/auth/house-player", {});
     const player = (await res.json()) as { playerId: string; email: string; sessionToken: string };
     createdPlayerEmails.add(player.email);
     return player;
@@ -274,13 +272,10 @@ describe("Player and User tokens do not cross", () => {
   it("blocks each token on the other side's API after proving it works on its own", async () => {
     const player = await createPlayerSession();
     const user = await loginApproved(await createUser({ rules: ALL_RULES }));
-    const playerApi = (token: string) =>
-      app.request("/api/v1/cat-care/cats", { headers: { authorization: `Bearer ${token}` } });
 
-    expect((await playerApi(player.sessionToken)).status).toBe(200);
+    expect(await verifySessionToken(player.sessionToken)).toBeTruthy();
     expect((await adminGet("/users", user.sessionToken)).status).toBe(200);
 
     expect((await adminGet("/users", player.sessionToken)).status).toBe(401);
-    expect((await playerApi(user.sessionToken)).status).toBe(401);
   });
 });

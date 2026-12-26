@@ -11,7 +11,6 @@ import app from "../../app.js";
 import {
   cookieHeaderFrom,
   extractState,
-  runGoogleLogin,
   stubGoogleFetch,
 } from "../../shared/google-login-stub.e2e.helpers.js";
 import { registerOAuthClient, setOAuthClientRedirectUris } from "./index.js";
@@ -112,57 +111,11 @@ describe("#204 acceptance", () => {
     await deleteOAuthClientRows(clientIds.splice(0));
   });
 
-  it("gives a player of the old login the same id through the new login", async () => {
-    newProfile();
-    const old = await runGoogleLogin(request, {
-      startPath: `${AUTH}/google`,
-    });
-    expect(old.start.status).toBe(400);
-    const started = await request(`${AUTH}/google`, { headers: { referer: "http://test.cat-care.local/" } });
-    const oldCallback = await request(
-      `${AUTH}/better/callback/google?code=fake&state=${extractState(started.headers.get("location") ?? "")}`,
-      { headers: { cookie: cookieHeaderFrom(started) } },
-    );
-    const complete = await request(relative(locationOf(oldCallback)), {
-      headers: { cookie: cookieHeaderFrom(started, oldCallback) },
-    });
-    const exchanged = await request(`${AUTH}/exchange`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code: locationOf(complete).searchParams.get("code") }),
-    });
-    const { playerId, sessionToken } = (await exchanged.json()) as { playerId: string; sessionToken: string };
-
-    const client = await register();
-    const next = await login(client.client_id);
-    const issued = await token({ ...client, code: next.code, code_verifier: next.verifier });
-    const { access_token } = (await issued.json()) as { access_token: string };
-    expect((await userInfo(access_token)).sub).toBe(playerId);
-    expect((await findPlayerRowsByEmail(emails[0]!)).map((row) => row.id)).toEqual([playerId]);
-    expect(next.google.searchParams.get("redirect_uri")).toBe(
-      locationOf(started).searchParams.get("redirect_uri"),
-    );
-
-    const me = await request(`${AUTH}/me`, { headers: { authorization: `Bearer ${sessionToken}` } });
-    expect(me.status).toBe(200);
-  });
-
-  it.each(["/api/v1/auth/google", "new login"])(
-    "goes to Google again with the cookies left in the browser after %s",
-    async (flow) => {
+  it("goes to Google again with the cookies left in the browser after a login", async () => {
       newProfile();
       const client = await register();
-      let cookie: string;
-      if (flow === "new login") {
-        const first = await login(client.client_id);
-        cookie = cookieHeaderFrom(first.start, first.callback);
-      } else {
-        const { start, callback, complete } = await runGoogleLogin(request, {
-          startPath: flow,
-          referer: "http://test.cat-care.local/",
-        });
-        cookie = cookieHeaderFrom(start, callback!, complete!);
-      }
+      const first = await login(client.client_id);
+      const cookie = cookieHeaderFrom(first.start, first.callback);
       expect(cookie).not.toContain("session_token");
 
       const { response } = await authorize(client.client_id, {}, cookie);
@@ -170,8 +123,7 @@ describe("#204 acceptance", () => {
       const google = locationOf(await request(relative(locationOf(response)), { headers: { cookie } }));
       expect(google.host).toBe("accounts.google.com");
       expect(google.searchParams.get("prompt")).toBe("select_account");
-    },
-  );
+  });
 
   it.each(["http://test.cat-care.local/auth/callback", `${REDIRECT_URI}/extra`, "https://test.cat-care.local/auth"])(
     "answers with an error and no code for redirect_uri %s",

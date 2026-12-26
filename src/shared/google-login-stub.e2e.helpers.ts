@@ -66,23 +66,3 @@ export function relativeLocation(response: Response): string {
   const url = new URL(response.headers.get("location") ?? "");
   return `${url.pathname}${url.search}`;
 }
-
-export async function runGoogleLogin(
-  request: (path: string, init?: RequestInit) => Response | Promise<Response>,
-  input: { startPath: string; referer?: string; callbackQuery?: (state: string) => string },
-) {
-  const start = await request(input.startPath, { headers: input.referer ? { referer: input.referer } : {} });
-  if (start.status !== 302) return { start };
-  const state = extractState(start.headers.get("location") ?? "");
-  const query = input.callbackQuery ? input.callbackQuery(state) : `code=fake-code&state=${state}`;
-  const callback = await request(`/api/v1/auth/better/callback/google?${query}`, {
-    headers: { cookie: cookieHeaderFrom(start) },
-  });
-  if (callback.status !== 302) return { start, callback };
-  const target = new URL(callback.headers.get("location") ?? "", "http://localhost");
-  if (!target.pathname.endsWith("/complete") && !target.pathname.endsWith("/failed")) return { start, callback };
-  const complete = await request(`${target.pathname}${target.search}`, {
-    headers: { cookie: cookieHeaderFrom(start, callback) },
-  });
-  return { start, callback, complete };
-}
